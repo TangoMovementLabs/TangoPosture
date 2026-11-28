@@ -59,15 +59,23 @@ class NoTk(importlib.abc.MetaPathFinder):
 
 sys.meta_path.insert(0, NoTk())
 from PySide6.QtCore import QTimer
+from PySide6.QtGui import QPalette
 from PySide6.QtWidgets import QApplication
 from tango_posture.cli import main
+from tango_posture.desktop_qt import main as desktop_main
+from tango_posture.desktop_qt.theme import COLOR_BASE, COLOR_TEXT_PRIMARY
 
+desktop_main.discover_cameras = lambda *_args, **_kwargs: []
 app = QApplication(["TangoPosture", "-platform", "offscreen"])
 timer = QTimer()
 timer.setInterval(250)
 timer.timeout.connect(lambda: app.exit(0))
 timer.start()
 result = main([])
+assert app.palette().color(QPalette.ColorRole.Base).name().lower() == COLOR_BASE.lower()
+assert app.palette().color(QPalette.ColorRole.Text).name().lower() == COLOR_TEXT_PRIMARY.lower()
+if sys.platform == "win32":
+    assert app.style().objectName() == "fusion"
 assert "tkinter" not in sys.modules
 assert "_tkinter" not in sys.modules
 raise SystemExit(result)
