@@ -24,13 +24,12 @@ def bundled_model() -> Path:
 
 def smoke_test() -> None:
     print("Importing packaged dependencies", flush=True)
-    from importlib.metadata import version
-
     import cv2
     import numpy as np
     import sounddevice
     from PySide6.QtWidgets import QApplication
 
+    from .app import runtime_versions
     from .config import Config
     from .desktop_qt.shell import MainWindow
     from .models import verify
@@ -47,7 +46,8 @@ def smoke_test() -> None:
         app.processEvents()
     finally:
         window.close()
-    version("tango-posture")
+    print("Checking session version metadata", flush=True)
+    runtime_versions(model_hash="")
     print("Verifying packaged resources and pose model", flush=True)
     for name in ("TangoPosture_logo_under_1MB.png", "TANGO_POSTURE_MANUAL.md"):
         if not files("tango_posture").joinpath(name).read_bytes():

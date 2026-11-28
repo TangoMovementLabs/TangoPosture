@@ -16,6 +16,7 @@ from ..troubleshoot import current_log_path, is_troubleshoot_enabled, log_qt_env
 from .practice.worker import CameraScanThread, discover_cameras
 from .screens.splash import SplashScreen
 from .shell import MainWindow
+from .theme import apply_theme
 
 SPLASH_DURATION_MS = 3000
 
@@ -115,6 +116,7 @@ def launch_qt(cfg: Config) -> int:
 
     app.setApplicationName("TangoPosture Studio")
     app.setOrganizationName("TangoPosture")
+    apply_theme(app)
     if is_troubleshoot_enabled():
         log_qt_environment(app)
 

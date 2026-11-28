@@ -2,6 +2,11 @@
 
 from __future__ import annotations
 
+import sys
+
+from PySide6.QtGui import QColor, QPalette
+from PySide6.QtWidgets import QApplication
+
 COLOR_BASE = "#15191F"
 COLOR_PANEL = "#272E38"
 COLOR_ELEVATED = "#323B47"
@@ -15,6 +20,36 @@ COLOR_TEXT_MUTED = "#9BA3AF"
 COLOR_DANGER = "#D9534F"
 COLOR_SUCCESS = "#4CAE4C"
 COLOR_WARNING = "#F0AD4E"
+
+
+def apply_theme(app: QApplication) -> None:
+    # The native Windows widget style can paint light surfaces independently of the palette.
+    if sys.platform == "win32":
+        app.setStyle("Fusion")
+
+    palette = app.palette()
+    role = QPalette.ColorRole
+    for color_role, color in {
+        role.Window: COLOR_BASE,
+        role.WindowText: COLOR_TEXT_PRIMARY,
+        role.Base: COLOR_BASE,
+        role.AlternateBase: COLOR_PANEL,
+        role.Text: COLOR_TEXT_PRIMARY,
+        role.Button: COLOR_ELEVATED,
+        role.ButtonText: COLOR_TEXT_PRIMARY,
+        role.Highlight: COLOR_BURGUNDY,
+        role.HighlightedText: "#FFFFFF",
+        role.ToolTipBase: COLOR_PANEL,
+        role.ToolTipText: COLOR_TEXT_PRIMARY,
+        role.PlaceholderText: COLOR_TEXT_MUTED,
+        role.Link: COLOR_COPPER,
+        role.LinkVisited: COLOR_COPPER_HOVER,
+    }.items():
+        palette.setColor(color_role, QColor(color))
+    for color_role in (role.WindowText, role.Text, role.ButtonText):
+        palette.setColor(QPalette.ColorGroup.Disabled, color_role, QColor(COLOR_TEXT_MUTED))
+    app.setPalette(palette)
+
 
 STYLESHEET = f"""
 QMainWindow, QDialog {{
@@ -190,6 +225,21 @@ QComboBox QAbstractItemView {{
     selection-background-color: {COLOR_BURGUNDY};
     selection-color: #FFFFFF;
     color: {COLOR_TEXT_PRIMARY};
+}}
+
+QMenu {{
+    background-color: {COLOR_PANEL};
+    border: 1px solid {COLOR_BORDER};
+    color: {COLOR_TEXT_PRIMARY};
+}}
+
+QMenu::item:selected {{
+    background-color: {COLOR_BURGUNDY};
+    color: #FFFFFF;
+}}
+
+QMenu::item:disabled {{
+    color: {COLOR_TEXT_MUTED};
 }}
 
 /* Checkboxes */
