@@ -4,8 +4,8 @@ build-backend = "hatchling.build"
 
 [project]
 name = "tango-posture"
-version = "0.5.3"
-description = "Open-source Argentine Tango movement and posture analysis application using computer vision and pose estimation."
+version = "0.5.4"
+description = "Windows fixes."
 requires-python = ">=3.11,<3.12"
 license = "Apache-2.0"
 dependencies = [
