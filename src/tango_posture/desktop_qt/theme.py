@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import sys
 
+from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor, QPalette
 from PySide6.QtWidgets import QApplication
 
@@ -27,7 +28,15 @@ def apply_theme(app: QApplication) -> None:
     if sys.platform == "win32":
         app.setStyle("Fusion")
 
-    palette = app.palette()
+    style_hints = app.styleHints()
+    if (
+        style_hints is not None
+        and hasattr(style_hints, "setColorScheme")
+        and hasattr(Qt, "ColorScheme")
+    ):
+        style_hints.setColorScheme(Qt.ColorScheme.Dark)
+
+    palette = QPalette(QColor(COLOR_ELEVATED), QColor(COLOR_BASE))
     role = QPalette.ColorRole
     for color_role, color in {
         role.Window: COLOR_BASE,
@@ -35,8 +44,14 @@ def apply_theme(app: QApplication) -> None:
         role.Base: COLOR_BASE,
         role.AlternateBase: COLOR_PANEL,
         role.Text: COLOR_TEXT_PRIMARY,
+        role.BrightText: "#FFFFFF",
         role.Button: COLOR_ELEVATED,
         role.ButtonText: COLOR_TEXT_PRIMARY,
+        role.Light: "#465262",
+        role.Midlight: "#3B4554",
+        role.Mid: "#2C3440",
+        role.Dark: "#1B2028",
+        role.Shadow: "#0E1116",
         role.Highlight: COLOR_BURGUNDY,
         role.HighlightedText: "#FFFFFF",
         role.ToolTipBase: COLOR_PANEL,
@@ -46,8 +61,9 @@ def apply_theme(app: QApplication) -> None:
         role.LinkVisited: COLOR_COPPER_HOVER,
     }.items():
         palette.setColor(color_role, QColor(color))
-    for color_role in (role.WindowText, role.Text, role.ButtonText):
+    for color_role in (role.WindowText, role.Text, role.ButtonText, role.HighlightedText):
         palette.setColor(QPalette.ColorGroup.Disabled, color_role, QColor(COLOR_TEXT_MUTED))
+    palette.setColor(QPalette.ColorGroup.Disabled, role.Highlight, QColor(COLOR_ELEVATED))
     app.setPalette(palette)
 
 
@@ -335,6 +351,181 @@ QProgressBar {{
 }}
 
 QProgressBar::chunk {{
+    background-color: {COLOR_BURGUNDY};
+    border-radius: 3px;
+}}
+
+/* Tabs & Scroll Areas */
+QTabWidget::pane {{
+    background-color: {COLOR_BASE};
+    border: 1px solid {COLOR_BORDER};
+    border-radius: 4px;
+    top: -1px;
+}}
+
+QFrame.card QTabWidget::pane {{
+    background-color: {COLOR_PANEL};
+    border: 1px solid {COLOR_BORDER};
+    border-radius: 4px;
+    top: -1px;
+}}
+
+QTabBar {{
+    background-color: transparent;
+}}
+
+QTabBar::tab {{
+    background-color: {COLOR_PANEL};
+    color: #D0D6DF;
+    border: 1px solid {COLOR_BORDER};
+    border-bottom: none;
+    border-top-left-radius: 5px;
+    border-top-right-radius: 5px;
+    padding: 7px 14px;
+    margin-right: 2px;
+    font-weight: 500;
+}}
+
+QTabBar::tab:hover {{
+    background-color: {COLOR_ELEVATED};
+    color: {COLOR_TEXT_PRIMARY};
+    border-color: {COLOR_COPPER};
+}}
+
+QTabBar::tab:selected {{
+    background-color: {COLOR_BURGUNDY};
+    color: #FFFFFF;
+    border: 1px solid {COLOR_BURGUNDY};
+    border-bottom: 2px solid {COLOR_COPPER};
+    font-weight: 600;
+}}
+
+QTabBar::tab:selected:hover {{
+    background-color: {COLOR_BURGUNDY_HOVER};
+    color: #FFFFFF;
+    border-color: {COLOR_BURGUNDY_HOVER};
+    border-bottom: 2px solid {COLOR_COPPER_HOVER};
+}}
+
+QTabBar::tab:disabled {{
+    background-color: {COLOR_BASE};
+    color: #7C8594;
+    border-color: {COLOR_BORDER};
+}}
+
+QTabBar QToolButton {{
+    background-color: {COLOR_ELEVATED};
+    color: {COLOR_TEXT_PRIMARY};
+    border: 1px solid {COLOR_BORDER};
+    border-radius: 3px;
+}}
+
+QTabBar QToolButton:hover {{
+    background-color: {COLOR_BORDER};
+    border-color: {COLOR_COPPER};
+}}
+
+QTabBar QToolButton:disabled {{
+    background-color: {COLOR_PANEL};
+    color: #636B78;
+    border-color: {COLOR_BORDER};
+}}
+
+QScrollArea {{
+    background-color: transparent;
+    border: none;
+}}
+
+QScrollArea > QWidget > QWidget {{
+    background-color: transparent;
+}}
+
+/* Group Boxes, Radio Buttons, ToolButtons, Tooltips, Dialogs, Splitters, Sliders */
+QGroupBox {{
+    background-color: {COLOR_PANEL};
+    border: 1px solid {COLOR_BORDER};
+    border-radius: 6px;
+    margin-top: 12px;
+    padding-top: 10px;
+    color: {COLOR_TEXT_PRIMARY};
+    font-weight: 600;
+}}
+
+QGroupBox::title {{
+    subcontrol-origin: margin;
+    subcontrol-position: top left;
+    left: 10px;
+    padding: 0 6px;
+    color: {COLOR_COPPER};
+    background-color: {COLOR_BASE};
+}}
+
+QRadioButton {{
+    spacing: 8px;
+    color: {COLOR_TEXT_PRIMARY};
+}}
+
+QRadioButton::indicator {{
+    width: 15px;
+    height: 15px;
+    border-radius: 8px;
+    border: 1px solid {COLOR_BORDER};
+    background-color: {COLOR_BASE};
+}}
+
+QRadioButton::indicator:checked {{
+    background-color: {COLOR_BURGUNDY};
+    border: 2px solid {COLOR_COPPER};
+}}
+
+QToolButton {{
+    background-color: {COLOR_ELEVATED};
+    border: 1px solid {COLOR_BORDER};
+    border-radius: 4px;
+    padding: 4px 8px;
+    color: {COLOR_TEXT_PRIMARY};
+}}
+
+QToolButton:hover {{
+    background-color: {COLOR_BORDER};
+    border-color: {COLOR_COPPER};
+}}
+
+QToolTip {{
+    background-color: {COLOR_PANEL};
+    color: {COLOR_TEXT_PRIMARY};
+    border: 1px solid {COLOR_COPPER};
+    padding: 4px 8px;
+}}
+
+QMessageBox {{
+    background-color: {COLOR_BASE};
+    color: {COLOR_TEXT_PRIMARY};
+}}
+
+QSplitter::handle {{
+    background-color: {COLOR_BORDER};
+}}
+
+QSplitter::handle:hover {{
+    background-color: {COLOR_COPPER};
+}}
+
+QSlider::groove:horizontal {{
+    background-color: {COLOR_ELEVATED};
+    height: 6px;
+    border-radius: 3px;
+}}
+
+QSlider::handle:horizontal {{
+    background-color: {COLOR_COPPER};
+    border: 1px solid {COLOR_TEXT_PRIMARY};
+    width: 14px;
+    margin: -4px 0;
+    border-radius: 7px;
+}}
+
+QSlider::sub-page:horizontal {{
     background-color: {COLOR_BURGUNDY};
     border-radius: 3px;
 }}
