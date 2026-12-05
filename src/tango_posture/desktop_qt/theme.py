@@ -18,6 +18,7 @@ COLOR_COPPER = "#C99572"
 COLOR_COPPER_HOVER = "#D6A685"
 COLOR_TEXT_PRIMARY = "#F2EFEA"
 COLOR_TEXT_MUTED = "#A8B1BE"
+COLOR_TEXT_DISABLED = "#A4ADBC"
 COLOR_DANGER = "#D9534F"
 COLOR_SUCCESS = "#4CAE4C"
 COLOR_WARNING = "#F0AD4E"
@@ -61,11 +62,11 @@ def apply_theme(app: QApplication) -> None:
         role.LinkVisited: COLOR_COPPER_HOVER,
     }.items():
         palette.setColor(color_role, QColor(color))
-    palette.setColor(QPalette.ColorGroup.Disabled, role.Highlight, QColor(COLOR_ELEVATED))
     if hasattr(role, "Accent"):
         palette.setColor(role.Accent, QColor(COLOR_BURGUNDY))
     for color_role in (role.WindowText, role.Text, role.ButtonText, role.HighlightedText):
-        palette.setColor(QPalette.ColorGroup.Disabled, color_role, QColor("#8F98A8"))
+        palette.setColor(QPalette.ColorGroup.Disabled, color_role, QColor(COLOR_TEXT_DISABLED))
+    palette.setColor(QPalette.ColorGroup.Disabled, role.Highlight, QColor(COLOR_PANEL))
     app.setPalette(palette)
 
 
@@ -153,7 +154,7 @@ QPushButton:focus {{
 QPushButton:disabled {{
     background-color: {COLOR_PANEL};
     border-color: {COLOR_BORDER};
-    color: #8F98A8;
+    color: {COLOR_TEXT_DISABLED};
 }}
 
 QPushButton.primary {{
@@ -250,7 +251,7 @@ QMenu::item:selected {{
 }}
 
 QMenu::item:disabled {{
-    color: #8F98A8;
+    color: {COLOR_TEXT_DISABLED};
 }}
 
 /* Checkboxes & Radio Buttons keep Fusion's crisp vector checkmark/dot indicators */
@@ -260,7 +261,7 @@ QCheckBox, QRadioButton {{
 }}
 
 QCheckBox:disabled, QRadioButton:disabled {{
-    color: #8F98A8;
+    color: {COLOR_TEXT_DISABLED};
 }}
 
 /* ScrollBars */
@@ -409,7 +410,7 @@ QTabBar QToolButton:hover {{
 
 QTabBar QToolButton:disabled {{
     background-color: {COLOR_PANEL};
-    color: #8F98A8;
+    color: {COLOR_TEXT_DISABLED};
     border-color: {COLOR_BORDER};
 }}
 

@@ -25,6 +25,7 @@ from tango_posture.desktop_qt.theme import (
     COLOR_BURGUNDY,
     COLOR_ELEVATED,
     COLOR_PANEL,
+    COLOR_TEXT_DISABLED,
     COLOR_TEXT_PRIMARY,
     STYLESHEET,
     apply_theme,
@@ -80,6 +81,17 @@ def test_apply_theme_sets_complete_dark_palette_and_fusion_style(themed_qapp: QA
     for bevel_role in (role.Light, role.Midlight, role.Mid, role.Dark, role.Shadow):
         bevel = palette.color(bevel_role)
         assert _relative_luminance(bevel) < 0.15, f"{bevel_role.name} remained light: {bevel.name()}"
+
+    disabled = QPalette.ColorGroup.Disabled
+    assert (
+        _contrast_ratio(
+            palette.color(disabled, role.HighlightedText),
+            palette.color(disabled, role.Highlight),
+        )
+        >= 4.5
+    )
+    assert _contrast_ratio(QColor(COLOR_TEXT_DISABLED), QColor(COLOR_ELEVATED)) >= 4.5
+    assert _contrast_ratio(QColor(COLOR_TEXT_DISABLED), QColor(COLOR_PANEL)) >= 4.5
 
     assert "QTabWidget::pane" in STYLESHEET
     assert "QTabBar::tab" in STYLESHEET
@@ -145,23 +157,24 @@ def test_tabs_render_with_dark_surfaces_and_wcag_contrast(
                 )
             win.close()
 
-        # Negative meta-check: verify an intentionally invisible label fails _tab_label_contrast.
-        bad_win = QMainWindow()
-        bad_win.setStyleSheet(
-            "QTabBar::tab { background-color: #EFEFEF; color: #F2EFEA; padding: 7px 14px; }"
-        )
-        bad_tabs = QTabWidget()
-        bad_tabs.addTab(QWidget(), "Invisible")
-        bad_win.setCentralWidget(bad_tabs)
-        bad_win.resize(320, 140)
-        bad_win.show()
-        themed_qapp.processEvents()
-        bad_tb = bad_tabs.tabBar()
-        bad_img = bad_tb.grab().toImage()
-        bad_rect = bad_tb.tabRect(0)
-        bad_bg = bad_img.pixelColor(bad_rect.left() + 6, bad_rect.top() + 5)
-        assert _tab_label_contrast(bad_img, bad_rect, bad_bg) < 4.5
-        bad_win.close()
+            # Negative control per (style, document_mode): intentionally invisible label must fail.
+            bad_win = QMainWindow()
+            bad_win.setStyleSheet(
+                "QTabBar::tab { background-color: #EFEFEF; color: #F2EFEA; padding: 7px 14px; }"
+            )
+            bad_tabs = QTabWidget()
+            bad_tabs.setDocumentMode(document_mode)
+            bad_tabs.addTab(QWidget(), "Invisible")
+            bad_win.setCentralWidget(bad_tabs)
+            bad_win.resize(320, 140)
+            bad_win.show()
+            themed_qapp.processEvents()
+            bad_tb = bad_tabs.tabBar()
+            bad_img = bad_tb.grab().toImage()
+            bad_rect = bad_tb.tabRect(0)
+            bad_bg = bad_img.pixelColor(bad_rect.left() + 6, bad_rect.top() + 5)
+            assert _tab_label_contrast(bad_img, bad_rect, bad_bg) < 4.5
+            bad_win.close()
     finally:
         themed_qapp.setStyle(original_style)
         apply_theme(themed_qapp)
