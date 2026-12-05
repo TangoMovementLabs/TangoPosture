@@ -11,13 +11,13 @@ from PySide6.QtWidgets import QApplication
 COLOR_BASE = "#15191F"
 COLOR_PANEL = "#272E38"
 COLOR_ELEVATED = "#323B47"
-COLOR_BORDER = "#3D4755"
+COLOR_BORDER = "#455061"
 COLOR_BURGUNDY = "#772D43"
 COLOR_BURGUNDY_HOVER = "#8F3651"
 COLOR_COPPER = "#C99572"
 COLOR_COPPER_HOVER = "#D6A685"
 COLOR_TEXT_PRIMARY = "#F2EFEA"
-COLOR_TEXT_MUTED = "#9BA3AF"
+COLOR_TEXT_MUTED = "#A8B1BE"
 COLOR_DANGER = "#D9534F"
 COLOR_SUCCESS = "#4CAE4C"
 COLOR_WARNING = "#F0AD4E"
@@ -61,9 +61,11 @@ def apply_theme(app: QApplication) -> None:
         role.LinkVisited: COLOR_COPPER_HOVER,
     }.items():
         palette.setColor(color_role, QColor(color))
-    for color_role in (role.WindowText, role.Text, role.ButtonText, role.HighlightedText):
-        palette.setColor(QPalette.ColorGroup.Disabled, color_role, QColor(COLOR_TEXT_MUTED))
     palette.setColor(QPalette.ColorGroup.Disabled, role.Highlight, QColor(COLOR_ELEVATED))
+    if hasattr(role, "Accent"):
+        palette.setColor(role.Accent, QColor(COLOR_BURGUNDY))
+    for color_role in (role.WindowText, role.Text, role.ButtonText, role.HighlightedText):
+        palette.setColor(QPalette.ColorGroup.Disabled, color_role, QColor("#8F98A8"))
     app.setPalette(palette)
 
 
@@ -151,7 +153,7 @@ QPushButton:focus {{
 QPushButton:disabled {{
     background-color: {COLOR_PANEL};
     border-color: {COLOR_BORDER};
-    color: #636B78;
+    color: #8F98A8;
 }}
 
 QPushButton.primary {{
@@ -223,16 +225,9 @@ QLineEdit:focus, QTextEdit:focus, QPlainTextEdit:focus, QSpinBox:focus, QDoubleS
     border: 1px solid {COLOR_COPPER};
 }}
 
+/* Let Fusion render QComboBox body and dropdown chevron natively from the dark palette */
 QComboBox {{
-    background-color: {COLOR_BASE};
-    border: 1px solid {COLOR_BORDER};
-    border-radius: 4px;
     padding: 5px 10px;
-    color: {COLOR_TEXT_PRIMARY};
-}}
-
-QComboBox:focus {{
-    border: 1px solid {COLOR_COPPER};
 }}
 
 QComboBox QAbstractItemView {{
@@ -255,30 +250,17 @@ QMenu::item:selected {{
 }}
 
 QMenu::item:disabled {{
-    color: {COLOR_TEXT_MUTED};
+    color: #8F98A8;
 }}
 
-/* Checkboxes */
-QCheckBox {{
+/* Checkboxes & Radio Buttons keep Fusion's crisp vector checkmark/dot indicators */
+QCheckBox, QRadioButton {{
     spacing: 8px;
     color: {COLOR_TEXT_PRIMARY};
 }}
 
-QCheckBox::indicator {{
-    width: 16px;
-    height: 16px;
-    border-radius: 3px;
-    border: 1px solid {COLOR_BORDER};
-    background-color: {COLOR_BASE};
-}}
-
-QCheckBox::indicator:checked {{
-    background-color: {COLOR_BURGUNDY};
-    border-color: {COLOR_BURGUNDY};
-}}
-
-QCheckBox::indicator:focus {{
-    border: 2px solid {COLOR_TEXT_PRIMARY};
+QCheckBox:disabled, QRadioButton:disabled {{
+    color: #8F98A8;
 }}
 
 /* ScrollBars */
@@ -427,8 +409,13 @@ QTabBar QToolButton:hover {{
 
 QTabBar QToolButton:disabled {{
     background-color: {COLOR_PANEL};
-    color: #636B78;
+    color: #8F98A8;
     border-color: {COLOR_BORDER};
+}}
+
+QFrame.card QTabBar::tab {{
+    padding: 6px 10px;
+    font-size: 12px;
 }}
 
 QScrollArea {{
@@ -440,13 +427,13 @@ QScrollArea > QWidget > QWidget {{
     background-color: transparent;
 }}
 
-/* Group Boxes, Radio Buttons, ToolButtons, Tooltips, Dialogs, Splitters, Sliders */
+/* Group Boxes, ToolButtons, Tooltips, Dialogs, Splitters, Sliders */
 QGroupBox {{
     background-color: {COLOR_PANEL};
     border: 1px solid {COLOR_BORDER};
     border-radius: 6px;
-    margin-top: 12px;
-    padding-top: 10px;
+    margin-top: 14px;
+    padding-top: 14px;
     color: {COLOR_TEXT_PRIMARY};
     font-weight: 600;
 }}
@@ -455,27 +442,10 @@ QGroupBox::title {{
     subcontrol-origin: margin;
     subcontrol-position: top left;
     left: 10px;
-    padding: 0 6px;
+    padding: 2px 6px;
     color: {COLOR_COPPER};
-    background-color: {COLOR_BASE};
-}}
-
-QRadioButton {{
-    spacing: 8px;
-    color: {COLOR_TEXT_PRIMARY};
-}}
-
-QRadioButton::indicator {{
-    width: 15px;
-    height: 15px;
-    border-radius: 8px;
-    border: 1px solid {COLOR_BORDER};
-    background-color: {COLOR_BASE};
-}}
-
-QRadioButton::indicator:checked {{
-    background-color: {COLOR_BURGUNDY};
-    border: 2px solid {COLOR_COPPER};
+    background-color: {COLOR_PANEL};
+    border-radius: 3px;
 }}
 
 QToolButton {{

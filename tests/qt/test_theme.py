@@ -8,11 +8,14 @@ import pytest
 from PySide6.QtGui import QColor, QPalette
 from PySide6.QtWidgets import (
     QApplication,
+    QCheckBox,
     QDialog,
+    QGroupBox,
     QLabel,
     QMainWindow,
     QStyleFactory,
     QTabWidget,
+    QTextBrowser,
     QVBoxLayout,
     QWidget,
 )
@@ -26,6 +29,8 @@ from tango_posture.desktop_qt.theme import (
     STYLESHEET,
     apply_theme,
 )
+from tango_posture.tutorial_rendering import STYLE as TUTORIAL_STYLE
+from tango_posture.tutorial_rendering import render_tutorial
 
 
 def _channel_luminance(channel_255: int) -> float:
@@ -81,6 +86,16 @@ def test_apply_theme_sets_complete_dark_palette_and_fusion_style(themed_qapp: QA
     assert "QTabBar::tab:selected" in STYLESHEET
 
 
+def _tab_label_contrast(img, rect, bg_sample: QColor) -> float:
+    cy = rect.center().y()
+    label_band = [
+        img.pixelColor(x, y)
+        for x in range(rect.left() + 10, max(rect.left() + 11, rect.right() - 10))
+        for y in range(max(rect.top() + 5, cy - 4), min(rect.bottom() - 5, cy + 5))
+    ]
+    return max(_contrast_ratio(px, bg_sample) for px in label_band)
+
+
 @pytest.mark.parametrize("document_mode", [False, True])
 def test_tabs_render_with_dark_surfaces_and_wcag_contrast(
     themed_qapp: QApplication, document_mode: bool
@@ -123,17 +138,30 @@ def test_tabs_render_with_dark_surfaces_and_wcag_contrast(
                 assert _relative_luminance(bg_sample) < 0.12, (
                     f"{style_name} tab[{idx}] background too bright: {bg_sample.name()}"
                 )
-                interior = [
-                    img.pixelColor(x, y)
-                    for x in range(rect.left() + 6, rect.right() - 6)
-                    for y in range(rect.top() + 4, rect.bottom() - 4)
-                ]
-                max_contrast = max(_contrast_ratio(px, bg_sample) for px in interior)
+                max_contrast = _tab_label_contrast(img, rect, bg_sample)
                 assert max_contrast >= 4.5, (
                     f"{style_name} tab[{idx}] text contrast {max_contrast:.2f} < 4.5 "
                     f"(bg={bg_sample.name()})"
                 )
             win.close()
+
+        # Negative meta-check: verify an intentionally invisible label fails _tab_label_contrast.
+        bad_win = QMainWindow()
+        bad_win.setStyleSheet(
+            "QTabBar::tab { background-color: #EFEFEF; color: #F2EFEA; padding: 7px 14px; }"
+        )
+        bad_tabs = QTabWidget()
+        bad_tabs.addTab(QWidget(), "Invisible")
+        bad_win.setCentralWidget(bad_tabs)
+        bad_win.resize(320, 140)
+        bad_win.show()
+        themed_qapp.processEvents()
+        bad_tb = bad_tabs.tabBar()
+        bad_img = bad_tb.grab().toImage()
+        bad_rect = bad_tb.tabRect(0)
+        bad_bg = bad_img.pixelColor(bad_rect.left() + 6, bad_rect.top() + 5)
+        assert _tab_label_contrast(bad_img, bad_rect, bad_bg) < 4.5
+        bad_win.close()
     finally:
         themed_qapp.setStyle(original_style)
         apply_theme(themed_qapp)
@@ -164,10 +192,65 @@ def test_standalone_dialog_and_tabs_render_dark_under_palette(themed_qapp: QAppl
         rect = tb.tabRect(idx)
         t_bg = tb_img.pixelColor(rect.left() + 6, rect.top() + 5)
         assert _relative_luminance(t_bg) < 0.12, f"Unstyled tab[{idx}] too bright: {t_bg.name()}"
-        t_pixels = [
-            tb_img.pixelColor(x, y)
-            for x in range(rect.left() + 6, rect.right() - 6)
-            for y in range(rect.top() + 4, rect.bottom() - 4)
-        ]
-        assert max(_contrast_ratio(px, t_bg) for px in t_pixels) >= 4.5
+        assert _tab_label_contrast(tb_img, rect, t_bg) >= 4.5
     dialog.close()
+
+
+def test_checked_checkbox_draws_visible_tick_and_groupbox_renders_cleanly(themed_qapp: QApplication):
+    win = QMainWindow()
+    win.setStyleSheet(STYLESHEET)
+    container = QWidget()
+    layout = QVBoxLayout(container)
+    box = QGroupBox("Overlay options")
+    box_layout = QVBoxLayout(box)
+    checked_cb = QCheckBox("Enabled overlay")
+    checked_cb.setChecked(True)
+    unchecked_cb = QCheckBox("Disabled overlay")
+    unchecked_cb.setChecked(False)
+    box_layout.addWidget(checked_cb)
+    box_layout.addWidget(unchecked_cb)
+    layout.addWidget(box)
+    win.setCentralWidget(container)
+    win.resize(320, 160)
+    win.show()
+    themed_qapp.processEvents()
+
+    chk_img = checked_cb.grab().toImage()
+    unchk_img = unchecked_cb.grab().toImage()
+    ind_w = min(20, chk_img.width())
+    ind_h = min(chk_img.height(), unchk_img.height())
+    diff_pixels = [
+        (chk_img.pixelColor(x, y), unchk_img.pixelColor(x, y))
+        for x in range(2, ind_w)
+        for y in range(2, ind_h - 2)
+    ]
+    assert any(c1 != c2 for c1, c2 in diff_pixels), "Checked box looks identical to unchecked"
+    bg_ind = unchk_img.pixelColor(ind_w // 2, ind_h // 2)
+    assert max(_contrast_ratio(c1, bg_ind) for c1, _ in diff_pixels) >= 4.5
+
+    box_img = box.grab().toImage()
+    panel_bg = box_img.pixelColor(box_img.width() - 10, box_img.height() - 10)
+    assert _relative_luminance(panel_bg) < 0.10
+    win.close()
+
+
+def test_help_manual_viewer_uses_dark_theme_with_wcag_contrast(themed_qapp: QApplication):
+    viewer = QTextBrowser()
+    viewer.setStyleSheet(STYLESHEET)
+    viewer.document().setDefaultStyleSheet(TUTORIAL_STYLE)
+    html_doc, _, _ = render_tutorial("# Tango Posture Manual\n\nReadable dark manual body text.")
+    viewer.setHtml(html_doc)
+    viewer.resize(480, 260)
+    viewer.show()
+    themed_qapp.processEvents()
+
+    vp_img = viewer.viewport().grab().toImage()
+    bg_px = vp_img.pixelColor(40, 40)
+    assert _relative_luminance(bg_px) < 0.08, f"Help manual rendered too bright: {bg_px.name()}"
+    sample_pixels = [
+        vp_img.pixelColor(x, y)
+        for x in range(20, 380, 2)
+        for y in range(20, 160, 2)
+    ]
+    assert max(_contrast_ratio(px, bg_px) for px in sample_pixels) >= 4.5
+    viewer.close()
