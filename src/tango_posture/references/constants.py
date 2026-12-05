@@ -5,7 +5,7 @@ from __future__ import annotations
 MAX_IMPORT_VIDEO_BYTES: int = 2 * 1024 * 1024 * 1024  # 2 GB per source file
 
 
-MAX_IMPORT_RANGE_SECONDS: float = 120.0  # 120 seconds per selected clip range
+MAX_IMPORT_RANGE_SECONDS: float = 300.0  # 300 seconds (5 minutes) per selected clip range
 
 
 MIN_EVIDENCE_COVERAGE_RATIO: float = 0.25

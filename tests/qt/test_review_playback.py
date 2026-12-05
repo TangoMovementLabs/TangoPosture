@@ -680,10 +680,37 @@ def test_overlay_regeneration_failure_preserves_entire_archive(
 
 def test_long_recording_is_not_partially_reanalyzed(screen, video, monkeypatch):
     screen.load_archive(video)
-    monkeypatch.setattr(type(screen._playback.reader), "duration", property(lambda self: 121))
+    monkeypatch.setattr(type(screen._playback.reader), "duration", property(lambda self: 301))
     screen._start_posture_analysis()
     assert screen._analysis_thread is None
-    assert "limited to 120 seconds" in screen.analysis_status.text()
+    assert "limited to 300 seconds" in screen.analysis_status.text()
+
+
+def test_five_minute_recording_is_accepted_for_reanalysis(screen, video, monkeypatch, qapp):
+    screen.load_archive(video)
+    monkeypatch.setattr(type(screen._playback.reader), "duration", property(lambda self: 300))
+    started = threading.Event()
+    seen: dict[str, float] = {}
+
+    def fake_analyse_review_clip(video_path, cfg, *, selected_out, **kwargs):
+        seen["selected_out"] = float(selected_out)
+        started.set()
+        raise ValueError("stop after dispatch")
+
+    monkeypatch.setattr(
+        "tango_posture.desktop_qt.screens.review.analyse_review_clip",
+        fake_analyse_review_clip,
+    )
+    screen._start_posture_analysis()
+    assert started.wait(timeout=3)
+    deadline = time.monotonic() + 5
+    while screen._analysis_thread is not None and time.monotonic() < deadline:
+        qapp.processEvents()
+        screen._poll_posture_analysis()
+        time.sleep(0.01)
+    assert screen._analysis_thread is None
+    assert seen["selected_out"] == pytest.approx(300.0)
+    assert "limited to 300 seconds" not in screen.analysis_status.text()
 
 
 @pytest.mark.parametrize("outcome", ["failed", "canceled"])

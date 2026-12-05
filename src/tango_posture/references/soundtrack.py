@@ -216,7 +216,7 @@ def decode_video_audio_segment(
             cmd,
             stdin=subprocess.DEVNULL,
             capture_output=True,
-            timeout=30.0,
+            timeout=60.0,
             check=False,
         )
     except subprocess.TimeoutExpired:
