@@ -207,9 +207,11 @@ class HelpScreen(QWidget):
             selection.cursor = cursor  # type: ignore[attr-defined]
             text_format = QTextCharFormat()
             text_format.setBackground(
-                QColor("#f5b841" if index == self.search_match_index else "#ffe89c")
+                QColor("#D6A685" if index == self.search_match_index else "#8F3651")
             )
-            text_format.setForeground(QColor("#152d45"))
+            text_format.setForeground(
+                QColor("#15191F" if index == self.search_match_index else "#FFFFFF")
+            )
             selection.format = text_format  # type: ignore[attr-defined]
             selections.append(selection)
         self.viewer.setExtraSelections(selections)

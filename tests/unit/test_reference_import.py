@@ -42,7 +42,10 @@ from tango_posture.references.links import (
     parse_youtube_url,
 )
 from tango_posture.references.pipeline import analyse_imported_clip
-from tango_posture.references.soundtrack import analyse_video_soundtrack
+from tango_posture.references.soundtrack import (
+    analyse_video_soundtrack,
+    decode_video_audio_segment,
+)
 from tango_posture.references.video import (
     iter_virtual_clip_frames,
     probe_import_video,
@@ -396,17 +399,22 @@ def test_virtual_clip_range_decoding_and_limits(tmp_path):
     assert probe.frame_count == 60
     assert probe.duration_seconds == pytest.approx(6.0, abs=0.2)
 
-    # Reject range > MAX_IMPORT_RANGE_SECONDS or out <= in
+    # Accept exact 5-minute (300s) range and reject range > MAX_IMPORT_RANGE_SECONDS or out <= in
+    assert MAX_IMPORT_RANGE_SECONDS == 300.0
     with pytest.raises(ValueError, match="greater than in-point"):
         validate_clip_range(probe, 3.0, 2.0)
     fake_long_probe = probe.__class__(
         path=probe.path,
         size_bytes=probe.size_bytes,
-        duration_seconds=300.0,
+        duration_seconds=600.0,
         fps=probe.fps,
-        frame_count=3000,
+        frame_count=6000,
         width=probe.width,
         height=probe.height,
+    )
+    assert validate_clip_range(fake_long_probe, 10.0, 10.0 + MAX_IMPORT_RANGE_SECONDS) == (
+        10.0,
+        310.0,
     )
     with pytest.raises(ValueError, match="exceeds maximum allowed duration"):
         validate_clip_range(fake_long_probe, 10.0, 10.0 + MAX_IMPORT_RANGE_SECONDS + 5.0)
@@ -421,6 +429,42 @@ def test_virtual_clip_range_decoding_and_limits(tmp_path):
         assert f.clip_time == pytest.approx(f.source_time - 1.5, abs=1e-6)
     # Original file is completely untouched
     assert video_path.read_bytes() == orig_bytes
+
+
+def test_soundtrack_decode_enforces_five_minute_range_and_timeout(tmp_path, monkeypatch):
+    video_path = _write_test_video(tmp_path / "long_clip.avi", fps=10.0, duration_seconds=1.0)
+    monkeypatch.setattr("tango_posture.references.soundtrack.shutil.which", lambda name: name)
+    monkeypatch.setattr(
+        "tango_posture.references.soundtrack._probe_audio_stream_offset",
+        lambda path, ffprobe: (True, 0.0, ""),
+    )
+
+    samples_over, _offset_over, err_over = decode_video_audio_segment(
+        video_path, 0.0, MAX_IMPORT_RANGE_SECONDS + 2.0
+    )
+    assert samples_over is None
+    assert "invalid" in err_over.lower()
+
+    captured: dict[str, object] = {}
+
+    class _FakeProc:
+        returncode = 0
+        stdout = np.zeros(16, dtype=np.float32).tobytes()
+        stderr = b""
+
+    def fake_run(cmd, **kwargs):
+        captured["timeout"] = kwargs.get("timeout")
+        return _FakeProc()
+
+    monkeypatch.setattr("tango_posture.references.soundtrack.subprocess.run", fake_run)
+    samples_ok, offset_ok, err_ok = decode_video_audio_segment(
+        video_path, 0.0, MAX_IMPORT_RANGE_SECONDS
+    )
+    assert samples_ok is not None
+    assert samples_ok.size == 16
+    assert offset_ok == 0.0
+    assert err_ok == ""
+    assert float(captured["timeout"]) >= 60.0
 
 
 def test_movement_import_never_builds_fallback_coaching(tmp_path, monkeypatch):

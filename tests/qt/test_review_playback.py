@@ -3,6 +3,7 @@
 import json
 import threading
 import time
+from pathlib import Path
 from types import SimpleNamespace
 from zipfile import ZipFile
 
@@ -32,7 +33,7 @@ from tango_posture.desktop_qt.screens.review import ReviewScreen
 from tango_posture.desktop_qt.service_bridge import ServiceBridge
 from tango_posture.models import MANIFEST, model_manifest
 from tango_posture.movement import render_floor_guide
-from tango_posture.references.archives import promote_reference
+from tango_posture.references.archives import promote_reference, reference_directory
 from tango_posture.references.coach import _serialise_pose, render_coach_frame_overlay
 from tango_posture.review import write_metadata
 
@@ -56,8 +57,11 @@ def video(tmp_path):
 
 
 @pytest.fixture
-def screen(qapp):
-    widget = ReviewScreen(ServiceBridge(Config()), Router())
+def screen(qapp, tmp_path):
+    widget = ReviewScreen(
+        ServiceBridge(Config(data_dir=str(tmp_path / "screen_data"))),
+        Router(),
+    )
     yield widget
     widget.close()
 
@@ -576,6 +580,11 @@ def test_reference_reanalysis_replaces_cached_results_and_survives_reload(
         assert manifest["version"] in screen.report_view.toPlainText()
         if value == 1:
             screen.scrubber.setValue(2)
+    assert Path(screen.bridge.cfg.data_dir) == tmp_path / "screen_data"
+    if kind == "tp":
+        expected_ref_dir = tmp_path / "screen_data" / "references"
+        assert reference_directory(screen.bridge.cfg.data_dir) == expected_ref_dir
+        assert len(list(expected_ref_dir.glob("*.tpr"))) == 2
     screen.load_archive(reference)
     assert screen._coach_data["frames"]["0"]["run_tag"] == 2
     assert screen._movement_data["tag"] == 2
@@ -680,10 +689,37 @@ def test_overlay_regeneration_failure_preserves_entire_archive(
 
 def test_long_recording_is_not_partially_reanalyzed(screen, video, monkeypatch):
     screen.load_archive(video)
-    monkeypatch.setattr(type(screen._playback.reader), "duration", property(lambda self: 121))
+    monkeypatch.setattr(type(screen._playback.reader), "duration", property(lambda self: 301))
     screen._start_posture_analysis()
     assert screen._analysis_thread is None
-    assert "limited to 120 seconds" in screen.analysis_status.text()
+    assert "limited to 300 seconds" in screen.analysis_status.text()
+
+
+def test_five_minute_recording_is_accepted_for_reanalysis(screen, video, monkeypatch, qapp):
+    screen.load_archive(video)
+    monkeypatch.setattr(type(screen._playback.reader), "duration", property(lambda self: 300))
+    started = threading.Event()
+    seen: dict[str, float] = {}
+
+    def fake_analyse_review_clip(video_path, cfg, *, selected_out, **kwargs):
+        seen["selected_out"] = float(selected_out)
+        started.set()
+        raise ValueError("stop after dispatch")
+
+    monkeypatch.setattr(
+        "tango_posture.desktop_qt.screens.review.analyse_review_clip",
+        fake_analyse_review_clip,
+    )
+    screen._start_posture_analysis()
+    assert started.wait(timeout=3)
+    deadline = time.monotonic() + 5
+    while screen._analysis_thread is not None and time.monotonic() < deadline:
+        qapp.processEvents()
+        screen._poll_posture_analysis()
+        time.sleep(0.01)
+    assert screen._analysis_thread is None
+    assert seen["selected_out"] == pytest.approx(300.0)
+    assert "limited to 300 seconds" not in screen.analysis_status.text()
 
 
 @pytest.mark.parametrize("outcome", ["failed", "canceled"])
@@ -1727,7 +1763,10 @@ def test_decode_failure_stops_and_releases(screen, video, monkeypatch, operation
 
 def test_navigation_parent_close_and_destruction_release_resources(qapp, video, tmp_path):
     stack = QStackedWidget()
-    screen = ReviewScreen(ServiceBridge(Config()), Router())
+    screen = ReviewScreen(
+        ServiceBridge(Config(data_dir=str(tmp_path / "screen_data"))),
+        Router(),
+    )
     stack.addWidget(screen)
     stack.addWidget(QWidget())
     stack.show()
@@ -1758,7 +1797,11 @@ def test_navigation_parent_close_and_destruction_release_resources(qapp, video, 
 
     # An unshown widget can be destroyed without receiving a hide/close event.
     playback = ReviewPlayback()
-    unshown = ReviewScreen(ServiceBridge(Config()), Router(), playback=playback)
+    unshown = ReviewScreen(
+        ServiceBridge(Config(data_dir=str(tmp_path / "screen_data"))),
+        Router(),
+        playback=playback,
+    )
     unshown.load_archive(path)
     archive = playback.archive
     reader = playback.reader
@@ -2056,8 +2099,11 @@ def test_review_single_matches_calibration_editor_interpolation_display(qapp, tm
         widget.close()
 
 
-def test_review_screen_default_checkbox_follows_config(qapp):
-    widget = ReviewScreen(ServiceBridge(Config()), Router())
+def test_review_screen_default_checkbox_follows_config(qapp, tmp_path):
+    widget = ReviewScreen(
+        ServiceBridge(Config(data_dir=str(tmp_path / "screen_data"))),
+        Router(),
+    )
     try:
         assert widget.show_estimates_cb.isChecked() == Config().replay_show_recovered_joints
     finally:

@@ -220,7 +220,7 @@ Manages your local `.tp` (practice recordings), `.tpr` (replayable references), 
 
 - **Search, Filter & Sort**: Filter by archive type (`All types`, `References (.tpr)`, `Calibrations (.tpc)`, `Practices (.tp)`) and sort by `Date created (newest/oldest)` (`dd/mm/yyyy hh:mm`) or `Name (A–Z / Z–A)`.
 - **Import & Analyze Video…**:
-  - Accepts local files (`.mp4`, `.mov`, `.m4v`, `.avi`, `.mkv`, `.webm`) up to **2 GB**, trimmed to a configurable clip range `[in, out)` up to **120 seconds**.
+  - Accepts local files (`.mp4`, `.mov`, `.m4v`, `.avi`, `.mkv`, `.webm`) up to **2 GB**, trimmed to a configurable clip range `[in, out)` up to **300 seconds** (5 minutes).
   - Check **Import as reference** to package a `.tpr` reference archive (default), or uncheck it to create a `.tp` practice archive.
   - Original media files are never overwritten or moved; clip timestamps are rebased consistently inside the archive.
 - **Archive Actions**:
@@ -245,7 +245,7 @@ Detailed playback and frame inspection for any `.tp` or `.tpr` archive:
   - Choose a `.tpc` profile from **Calibration profile** (or *No calibration (visuals only)*).
   - The top banner summarizes frame status (**Green**: within approved bounds; **Amber**: `Not measured` / quality gate blocked; **Red**: confirmed deviation beyond `entry_duration`).
   - Each row in `This frame` reports its numerical value, approved `[min, max]` interval, and a status indicator. **Why `Not measured` appears**: either a required landmark fell below confidence/visibility floors, the dancer rotated outside the metric's approved view (`side` vs `front`), multiple people were detected, or a segment was shorter than `min_torso` / `min_head`. **Why `Not in profile` appears**: that `.tpc` file did not approve that metric yet—use **Edit calibration…** in Library to add it.
-- **Analyze posture & movement**: Re-runs offline pose inference (`lite`, `full`, or `heavy` chosen in Settings) and movement detection on up to 120 seconds of the opened clip, atomically updating cached `analytics_XX.json`, reports, and overlay members while preserving the raw clip. Uses **Cancel analysis** to abort safely without losing prior archive data.
+- **Analyze posture & movement**: Re-runs offline pose inference (`lite`, `full`, or `heavy` chosen in Settings) and movement detection on up to 300 seconds (5 minutes) of the opened clip, atomically updating cached `analytics_XX.json`, reports, and overlay members while preserving the raw clip. Uses **Cancel analysis** to abort safely without losing prior archive data.
 - **Open Comparison…**: Opens a second replayable archive side by side, synchronized by elapsed clip time.
 - **Report Tab & AI Coach Link**: View the generated Markdown report; click archived timestamp links to jump straight to that frame, or click **Open Report in AI Coach**.
 
