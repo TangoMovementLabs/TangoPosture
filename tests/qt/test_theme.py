@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import sys
+from collections import Counter
 
 import pytest
 from PySide6.QtGui import QColor, QPalette
@@ -258,12 +259,27 @@ def test_help_manual_viewer_uses_dark_theme_with_wcag_contrast(themed_qapp: QApp
     themed_qapp.processEvents()
 
     vp_img = viewer.viewport().grab().toImage()
-    bg_px = vp_img.pixelColor(40, 40)
+    w, h = vp_img.width(), vp_img.height()
+    grid = [
+        vp_img.pixelColor(x, y)
+        for x in range(0, w, 4)
+        for y in range(0, h, 4)
+    ]
+    dominant_rgb, _ = Counter(
+        (px.red(), px.green(), px.blue()) for px in grid
+    ).most_common(1)[0]
+    bg_px = QColor(*dominant_rgb)
     assert _relative_luminance(bg_px) < 0.08, f"Help manual rendered too bright: {bg_px.name()}"
+
+    margin_px = vp_img.pixelColor(w - 8, h - 8)
+    assert _relative_luminance(margin_px) < 0.08, (
+        f"Help manual margin rendered too bright: {margin_px.name()}"
+    )
+
     sample_pixels = [
         vp_img.pixelColor(x, y)
-        for x in range(20, 380, 2)
-        for y in range(20, 160, 2)
+        for x in range(10, max(11, w - 10), 2)
+        for y in range(10, max(11, h - 10), 2)
     ]
     assert max(_contrast_ratio(px, bg_px) for px in sample_pixels) >= 4.5
     viewer.close()
