@@ -9,6 +9,7 @@ description = "Windows fixes."
 requires-python = ">=3.11,<3.12"
 license = "Apache-2.0"
 dependencies = [
+    "movement-core @ git+https://github.com/TangoMovementLabs/MovementCore.git@19cd5b03f0f92192a43944faa1eb85875d0e98c2",
     "mediapipe==0.10.31",
     "opencv-python==5.0.0.93",
     "numpy==2.4.6",
@@ -40,6 +41,9 @@ line-length = 100
 python_version = "3.11"
 check_untyped_defs = true
 ignore_missing_imports = true
+
+[tool.hatch.metadata]
+allow-direct-references = true
 
 [tool.hatch.build.targets.wheel.force-include]
 "assets/TangoPosture_logo_under_1MB.png" = "tango_posture/TangoPosture_logo_under_1MB.png"

@@ -82,7 +82,14 @@ def runtime_versions(model_hash: str) -> dict:
         "model_hash": model_hash,
         **{
             p: version(p)
-            for p in ("tango-posture", "mediapipe", "opencv-python", "numpy", "pydantic")
+            for p in (
+                "tango-posture",
+                "movement-core",
+                "mediapipe",
+                "opencv-python",
+                "numpy",
+                "pydantic",
+            )
         },
     }
 

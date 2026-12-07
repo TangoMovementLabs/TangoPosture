@@ -7,7 +7,14 @@ from PyInstaller.utils.hooks import collect_all, copy_metadata
 root = Path(SPECPATH).parent
 datas, binaries, hiddenimports = collect_all("mediapipe")
 # Practice and analysis read these distribution versions for session metadata.
-for package in ("tango-posture", "mediapipe", "opencv-python", "numpy", "pydantic"):
+for package in (
+    "tango-posture",
+    "movement-core",
+    "mediapipe",
+    "opencv-python",
+    "numpy",
+    "pydantic",
+):
     datas += copy_metadata(package)
 datas += [
     (str(root / "src/tango_posture/model_manifest.json"), "tango_posture"),
