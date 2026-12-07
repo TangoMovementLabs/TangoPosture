@@ -9,7 +9,7 @@ description = "Windows fixes."
 requires-python = ">=3.11,<3.12"
 license = "Apache-2.0"
 dependencies = [
-    "movement-core @ git+https://github.com/TangoMovementLabs/MovementCore.git@f4f1ded4f8d750dfe53c4611cf6b0f556747201e",
+    "movement-core[mediapipe] @ git+https://github.com/TangoMovementLabs/MovementCore.git@25a48909e619f540098fc9e341d248b9caf64603",
     "mediapipe==0.10.31",
     "opencv-python==5.0.0.93",
     "numpy==2.4.6",
