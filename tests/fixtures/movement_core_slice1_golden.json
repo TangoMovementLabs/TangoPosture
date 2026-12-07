@@ -1,0 +1,2851 @@
+{
+  "metadata": {
+    "schema_version": 1,
+    "assignment": "TML-ENG-CORE-001",
+    "work_package": "CORE-02",
+    "slice": "slice-1",
+    "baseline_commit_sha": "97ab8fb344af50f301eaaefead84ba0d1e5375cf",
+    "synthetic": true,
+    "coordinate_conventions": {
+      "normalized_image": "Origin top-left [0, 1] x [0, 1], +x right, +y down",
+      "pixel": "Origin top-left scaled to (x * width, -y * height) with +x right, +y up",
+      "torso_axis_alignment": "Pixel space using (width - 1, height - 1) matching overlay.screen_point; tilt measured from image-up, positive toward camera-right"
+    },
+    "tolerances": {
+      "pixel": {
+        "abs": 1e-12,
+        "rel": 1e-12,
+        "rationale": "Exact IEEE-754 float64 coordinate scaling"
+      },
+      "wrapped": {
+        "abs": 1e-12,
+        "rel": 0.0,
+        "rationale": "Exact modulo arithmetic in [-180, 180)"
+      },
+      "calculate": {
+        "abs": 1e-12,
+        "rel": 1e-12,
+        "rationale": "Pure deterministic float64 atan2 and dot-product geometry"
+      },
+      "torso_axis_alignment": {
+        "abs": 1e-12,
+        "rel": 1e-12,
+        "rationale": "Pure deterministic float64 atan2 and midpoint mean"
+      },
+      "measure_and_session": {
+        "abs": 1e-09,
+        "rel": 1e-09,
+        "rationale": "Matches examples/synthetic/README.md parity contract across exports"
+      },
+      "discrete": {
+        "exact": true,
+        "rationale": "Exact equality for booleans, strings, PoseOrigin, None, quality reasons, and exception types"
+      }
+    }
+  },
+  "pixel_cases": [
+    {
+      "x": 0.0,
+      "y": 0.0,
+      "width": 640,
+      "height": 480,
+      "expected": [
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "x": 1.0,
+      "y": 1.0,
+      "width": 640,
+      "height": 480,
+      "expected": [
+        640.0,
+        -480.0
+      ]
+    },
+    {
+      "x": 0.25,
+      "y": 0.75,
+      "width": 640,
+      "height": 480,
+      "expected": [
+        160.0,
+        -360.0
+      ]
+    },
+    {
+      "x": 0.25,
+      "y": 0.75,
+      "width": 1280,
+      "height": 720,
+      "expected": [
+        320.0,
+        -540.0
+      ]
+    }
+  ],
+  "wrapped_cases": [
+    {
+      "input": -540.0,
+      "expected": -180.0
+    },
+    {
+      "input": -360.0,
+      "expected": 0.0
+    },
+    {
+      "input": -181.0,
+      "expected": 179.0
+    },
+    {
+      "input": -180.0,
+      "expected": -180.0
+    },
+    {
+      "input": -179.5,
+      "expected": -179.5
+    },
+    {
+      "input": -1.0,
+      "expected": -1.0
+    },
+    {
+      "input": 0.0,
+      "expected": 0.0
+    },
+    {
+      "input": 1.0,
+      "expected": 1.0
+    },
+    {
+      "input": 179.5,
+      "expected": 179.5
+    },
+    {
+      "input": 180.0,
+      "expected": -180.0
+    },
+    {
+      "input": 181.0,
+      "expected": -179.0
+    },
+    {
+      "input": 359.0,
+      "expected": -1.0
+    },
+    {
+      "input": 360.0,
+      "expected": 0.0
+    },
+    {
+      "input": 540.0,
+      "expected": -180.0
+    }
+  ],
+  "reliable_cases": [
+    {
+      "name": "valid_interior",
+      "landmark": {
+        "x": 0.5,
+        "y": 0.5,
+        "visibility": 0.9,
+        "presence": 0.9
+      },
+      "confidence": 0.7,
+      "expected": true
+    },
+    {
+      "name": "boundary_origin_min_conf",
+      "landmark": {
+        "x": 0.0,
+        "y": 0.0,
+        "visibility": 0.7,
+        "presence": 0.7
+      },
+      "confidence": 0.7,
+      "expected": true
+    },
+    {
+      "name": "boundary_max_coords_conf",
+      "landmark": {
+        "x": 1.0,
+        "y": 1.0,
+        "visibility": 1.0,
+        "presence": 1.0
+      },
+      "confidence": 0.7,
+      "expected": true
+    },
+    {
+      "name": "out_of_bounds_neg_x",
+      "landmark": {
+        "x": -0.01,
+        "y": 0.5,
+        "visibility": 0.9,
+        "presence": 0.9
+      },
+      "confidence": 0.7,
+      "expected": false
+    },
+    {
+      "name": "out_of_bounds_high_x",
+      "landmark": {
+        "x": 1.01,
+        "y": 0.5,
+        "visibility": 0.9,
+        "presence": 0.9
+      },
+      "confidence": 0.7,
+      "expected": false
+    },
+    {
+      "name": "out_of_bounds_neg_y",
+      "landmark": {
+        "x": 0.5,
+        "y": -0.01,
+        "visibility": 0.9,
+        "presence": 0.9
+      },
+      "confidence": 0.7,
+      "expected": false
+    },
+    {
+      "name": "out_of_bounds_high_y",
+      "landmark": {
+        "x": 0.5,
+        "y": 1.01,
+        "visibility": 0.9,
+        "presence": 0.9
+      },
+      "confidence": 0.7,
+      "expected": false
+    },
+    {
+      "name": "low_visibility",
+      "landmark": {
+        "x": 0.5,
+        "y": 0.5,
+        "visibility": 0.6999,
+        "presence": 0.9
+      },
+      "confidence": 0.7,
+      "expected": false
+    },
+    {
+      "name": "low_presence",
+      "landmark": {
+        "x": 0.5,
+        "y": 0.5,
+        "visibility": 0.9,
+        "presence": 0.6999
+      },
+      "confidence": 0.7,
+      "expected": false
+    },
+    {
+      "name": "visibility_gt_1",
+      "landmark": {
+        "x": 0.5,
+        "y": 0.5,
+        "visibility": 1.01,
+        "presence": 0.9
+      },
+      "confidence": 0.7,
+      "expected": false
+    },
+    {
+      "name": "presence_gt_1",
+      "landmark": {
+        "x": 0.5,
+        "y": 0.5,
+        "visibility": 0.9,
+        "presence": 1.01
+      },
+      "confidence": 0.7,
+      "expected": false
+    },
+    {
+      "name": "none_visibility",
+      "landmark": {
+        "x": 0.5,
+        "y": 0.5,
+        "visibility": null,
+        "presence": 0.9
+      },
+      "confidence": 0.7,
+      "expected": false
+    },
+    {
+      "name": "none_presence",
+      "landmark": {
+        "x": 0.5,
+        "y": 0.5,
+        "visibility": 0.9,
+        "presence": null
+      },
+      "confidence": 0.7,
+      "expected": false
+    },
+    {
+      "name": "none_landmark",
+      "landmark": null,
+      "confidence": 0.7,
+      "expected": false
+    }
+  ],
+  "calculate_cases": [
+    {
+      "name": "upright_right",
+      "ear": [
+        0.0,
+        60.0
+      ],
+      "shoulder": [
+        0.0,
+        0.0
+      ],
+      "hip": [
+        0.0,
+        -200.0
+      ],
+      "facing": "right",
+      "expected": {
+        "head_forward": 0.0,
+        "head_inclination": 0.0,
+        "trunk_inclination": 0.0
+      }
+    },
+    {
+      "name": "upright_left",
+      "ear": [
+        0.0,
+        60.0
+      ],
+      "shoulder": [
+        0.0,
+        0.0
+      ],
+      "hip": [
+        0.0,
+        -200.0
+      ],
+      "facing": "left",
+      "expected": {
+        "head_forward": 0.0,
+        "head_inclination": 0.0,
+        "trunk_inclination": -0.0
+      }
+    },
+    {
+      "name": "forward_head_right",
+      "ear": [
+        30.0,
+        60.0
+      ],
+      "shoulder": [
+        0.0,
+        0.0
+      ],
+      "hip": [
+        0.0,
+        -200.0
+      ],
+      "facing": "right",
+      "expected": {
+        "head_forward": 0.15,
+        "head_inclination": 26.56505117707799,
+        "trunk_inclination": 0.0
+      }
+    },
+    {
+      "name": "backward_head_right",
+      "ear": [
+        -30.0,
+        60.0
+      ],
+      "shoulder": [
+        0.0,
+        0.0
+      ],
+      "hip": [
+        0.0,
+        -200.0
+      ],
+      "facing": "right",
+      "expected": {
+        "head_forward": -0.15,
+        "head_inclination": -26.56505117707799,
+        "trunk_inclination": 0.0
+      }
+    },
+    {
+      "name": "forward_head_left",
+      "ear": [
+        -30.0,
+        60.0
+      ],
+      "shoulder": [
+        0.0,
+        0.0
+      ],
+      "hip": [
+        0.0,
+        -200.0
+      ],
+      "facing": "left",
+      "expected": {
+        "head_forward": 0.15,
+        "head_inclination": 26.56505117707799,
+        "trunk_inclination": -0.0
+      }
+    },
+    {
+      "name": "trunk_lean_20deg_right",
+      "ear": [
+        68.40402866513374,
+        247.9385241571817
+      ],
+      "shoulder": [
+        68.40402866513374,
+        187.9385241571817
+      ],
+      "hip": [
+        0.0,
+        0.0
+      ],
+      "facing": "right",
+      "expected": {
+        "head_forward": -0.1026060429977006,
+        "head_inclination": -19.999999999999996,
+        "trunk_inclination": 19.999999999999996
+      }
+    },
+    {
+      "name": "combined_tilt_and_head",
+      "ear": [
+        30.0,
+        80.0
+      ],
+      "shoulder": [
+        10.0,
+        20.0
+      ],
+      "hip": [
+        -20.0,
+        -180.0
+      ],
+      "facing": "right",
+      "expected": {
+        "head_forward": 0.05378973105134473,
+        "head_inclination": 9.904183212973875,
+        "trunk_inclination": 8.530765609948135
+      }
+    },
+    {
+      "name": "combined_tilt_and_head_left",
+      "ear": [
+        -10.0,
+        80.0
+      ],
+      "shoulder": [
+        10.0,
+        20.0
+      ],
+      "hip": [
+        -20.0,
+        -180.0
+      ],
+      "facing": "left",
+      "expected": {
+        "head_forward": 0.14180929095354522,
+        "head_inclination": 26.965714432870143,
+        "trunk_inclination": -8.530765609948135
+      }
+    }
+  ],
+  "torso_axis_cases": [
+    {
+      "name": "right_tilt_641x481",
+      "pose": {
+        "left_shoulder": {
+          "x": 0.45,
+          "y": 0.25,
+          "visibility": 0.9,
+          "presence": 0.9
+        },
+        "right_shoulder": {
+          "x": 0.65,
+          "y": 0.25,
+          "visibility": 0.9,
+          "presence": 0.9
+        },
+        "left_hip": {
+          "x": 0.35,
+          "y": 0.65,
+          "visibility": 0.9,
+          "presence": 0.9
+        },
+        "right_hip": {
+          "x": 0.55,
+          "y": 0.65,
+          "visibility": 0.9,
+          "presence": 0.9
+        }
+      },
+      "width": 641,
+      "height": 481,
+      "confidence": 0.5,
+      "expected": {
+        "tilt_degrees": 18.43494882292202,
+        "shoulder_mid": [
+          0.55,
+          0.25
+        ],
+        "hip_mid": [
+          0.45,
+          0.65
+        ]
+      }
+    },
+    {
+      "name": "right_tilt_1281x721",
+      "pose": {
+        "left_shoulder": {
+          "x": 0.45,
+          "y": 0.25,
+          "visibility": 0.9,
+          "presence": 0.9
+        },
+        "right_shoulder": {
+          "x": 0.65,
+          "y": 0.25,
+          "visibility": 0.9,
+          "presence": 0.9
+        },
+        "left_hip": {
+          "x": 0.35,
+          "y": 0.65,
+          "visibility": 0.9,
+          "presence": 0.9
+        },
+        "right_hip": {
+          "x": 0.55,
+          "y": 0.65,
+          "visibility": 0.9,
+          "presence": 0.9
+        }
+      },
+      "width": 1281,
+      "height": 721,
+      "confidence": 0.5,
+      "expected": {
+        "tilt_degrees": 23.962488974578193,
+        "shoulder_mid": [
+          0.55,
+          0.25
+        ],
+        "hip_mid": [
+          0.45,
+          0.65
+        ]
+      }
+    },
+    {
+      "name": "right_tilt_481x641",
+      "pose": {
+        "left_shoulder": {
+          "x": 0.45,
+          "y": 0.25,
+          "visibility": 0.9,
+          "presence": 0.9
+        },
+        "right_shoulder": {
+          "x": 0.65,
+          "y": 0.25,
+          "visibility": 0.9,
+          "presence": 0.9
+        },
+        "left_hip": {
+          "x": 0.35,
+          "y": 0.65,
+          "visibility": 0.9,
+          "presence": 0.9
+        },
+        "right_hip": {
+          "x": 0.55,
+          "y": 0.65,
+          "visibility": 0.9,
+          "presence": 0.9
+        }
+      },
+      "width": 481,
+      "height": 641,
+      "confidence": 0.5,
+      "expected": {
+        "tilt_degrees": 10.619655276155138,
+        "shoulder_mid": [
+          0.55,
+          0.25
+        ],
+        "hip_mid": [
+          0.45,
+          0.65
+        ]
+      }
+    },
+    {
+      "name": "upright_640x480",
+      "pose": {
+        "left_shoulder": {
+          "x": 0.4,
+          "y": 0.25,
+          "visibility": 0.9,
+          "presence": 0.9
+        },
+        "right_shoulder": {
+          "x": 0.6,
+          "y": 0.25,
+          "visibility": 0.9,
+          "presence": 0.9
+        },
+        "left_hip": {
+          "x": 0.4,
+          "y": 0.65,
+          "visibility": 0.9,
+          "presence": 0.9
+        },
+        "right_hip": {
+          "x": 0.6,
+          "y": 0.65,
+          "visibility": 0.9,
+          "presence": 0.9
+        }
+      },
+      "width": 640,
+      "height": 480,
+      "confidence": 0.5,
+      "expected": {
+        "tilt_degrees": 0.0,
+        "shoulder_mid": [
+          0.5,
+          0.25
+        ],
+        "hip_mid": [
+          0.5,
+          0.65
+        ]
+      }
+    },
+    {
+      "name": "left_tilt_640x480",
+      "pose": {
+        "left_shoulder": {
+          "x": 0.3,
+          "y": 0.25,
+          "visibility": 0.9,
+          "presence": 0.9
+        },
+        "right_shoulder": {
+          "x": 0.5,
+          "y": 0.25,
+          "visibility": 0.9,
+          "presence": 0.9
+        },
+        "left_hip": {
+          "x": 0.4,
+          "y": 0.65,
+          "visibility": 0.9,
+          "presence": 0.9
+        },
+        "right_hip": {
+          "x": 0.6,
+          "y": 0.65,
+          "visibility": 0.9,
+          "presence": 0.9
+        }
+      },
+      "width": 640,
+      "height": 480,
+      "confidence": 0.5,
+      "expected": {
+        "tilt_degrees": -18.443919510106113,
+        "shoulder_mid": [
+          0.4,
+          0.25
+        ],
+        "hip_mid": [
+          0.5,
+          0.65
+        ]
+      }
+    }
+  ],
+  "synthetic_sequence": [
+    {
+      "name": "neutral_0",
+      "timestamp": 0.0,
+      "width": 640,
+      "height": 480,
+      "poses": [
+        {
+          "nose": {
+            "x": 0.5,
+            "y": 0.13541666666666666,
+            "visibility": 0.99,
+            "presence": 0.99
+          },
+          "left_ear": {
+            "x": 0.5,
+            "y": 0.20833333333333334,
+            "visibility": 0.99,
+            "presence": 0.99
+          },
+          "right_ear": {
+            "x": 0.515625,
+            "y": 0.20833333333333334,
+            "visibility": 0.99,
+            "presence": 0.99
+          },
+          "left_shoulder": {
+            "x": 0.5,
+            "y": 0.3333333333333333,
+            "visibility": 0.99,
+            "presence": 0.99
+          },
+          "right_shoulder": {
+            "x": 0.515625,
+            "y": 0.3333333333333333,
+            "visibility": 0.99,
+            "presence": 0.99
+          },
+          "left_hip": {
+            "x": 0.5,
+            "y": 0.6666666666666666,
+            "visibility": 0.99,
+            "presence": 0.99
+          },
+          "right_hip": {
+            "x": 0.515625,
+            "y": 0.6666666666666666,
+            "visibility": 0.99,
+            "presence": 0.99
+          },
+          "left_knee": {
+            "x": 0.5,
+            "y": 0.8020833333333334,
+            "visibility": 0.99,
+            "presence": 0.99
+          },
+          "right_knee": {
+            "x": 0.515625,
+            "y": 0.8020833333333334,
+            "visibility": 0.99,
+            "presence": 0.99
+          },
+          "left_ankle": {
+            "x": 0.5,
+            "y": 0.9375,
+            "visibility": 0.99,
+            "presence": 0.99
+          },
+          "right_ankle": {
+            "x": 0.515625,
+            "y": 0.9375,
+            "visibility": 0.99,
+            "presence": 0.99
+          }
+        }
+      ],
+      "expected_measure_side": {
+        "values": {
+          "head_forward": 0.0,
+          "head_inclination": 0.0,
+          "trunk_inclination": 0.0
+        },
+        "quality": {
+          "head_forward": {
+            "valid": true,
+            "reason": "",
+            "view_width": 0.0625
+          },
+          "head_inclination": {
+            "valid": true,
+            "reason": "",
+            "view_width": 0.0625
+          },
+          "trunk_inclination": {
+            "valid": true,
+            "reason": "",
+            "view_width": 0.0625
+          }
+        },
+        "view_width": 0.0625
+      },
+      "expected_measure_all_angles": {
+        "values": {
+          "head_forward": -0.03125,
+          "head_inclination": -4.763641690726178,
+          "trunk_inclination": 0.0
+        },
+        "quality": {
+          "head_forward": {
+            "valid": true,
+            "reason": "",
+            "view_width": 0.0625
+          },
+          "head_inclination": {
+            "valid": true,
+            "reason": "",
+            "view_width": 0.0625
+          },
+          "trunk_inclination": {
+            "valid": true,
+            "reason": "",
+            "view_width": 0.0625
+          }
+        },
+        "view_width": 0.0625
+      },
+      "expected_measure_ranges_side": {
+        "values": {
+          "head_pitch": 74.05460409907715,
+          "head_forward": 0.0,
+          "head_inclination": 0.0,
+          "shoulder_clearance": 1.0489510489510487,
+          "hip_offset": -0.010180096345475951,
+          "torso_axis_tilt": 0.0,
+          "trunk_inclination": 0.0,
+          "knee_flexion": 0.0
+        },
+        "quality": {
+          "head_pitch": {
+            "valid": true,
+            "reason": "",
+            "view_width": null
+          },
+          "head_forward": {
+            "valid": true,
+            "reason": "",
+            "view_width": 0.0625
+          },
+          "head_inclination": {
+            "valid": true,
+            "reason": "",
+            "view_width": 0.0625
+          },
+          "shoulder_clearance": {
+            "valid": true,
+            "reason": "",
+            "view_width": null
+          },
+          "hip_offset": {
+            "valid": true,
+            "reason": "",
+            "view_width": null
+          },
+          "torso_axis_tilt": {
+            "valid": true,
+            "reason": "",
+            "view_width": null
+          },
+          "trunk_inclination": {
+            "valid": true,
+            "reason": "",
+            "view_width": 0.0625
+          },
+          "knee_flexion": {
+            "valid": true,
+            "reason": "",
+            "view_width": null
+          }
+        },
+        "view_width": 0.0625
+      }
+    },
+    {
+      "name": "neutral_1",
+      "timestamp": 0.1,
+      "width": 640,
+      "height": 480,
+      "poses": [
+        {
+          "nose": {
+            "x": 0.5,
+            "y": 0.13541666666666666,
+            "visibility": 0.99,
+            "presence": 0.99
+          },
+          "left_ear": {
+            "x": 0.5,
+            "y": 0.20833333333333334,
+            "visibility": 0.99,
+            "presence": 0.99
+          },
+          "right_ear": {
+            "x": 0.515625,
+            "y": 0.20833333333333334,
+            "visibility": 0.99,
+            "presence": 0.99
+          },
+          "left_shoulder": {
+            "x": 0.5,
+            "y": 0.3333333333333333,
+            "visibility": 0.99,
+            "presence": 0.99
+          },
+          "right_shoulder": {
+            "x": 0.515625,
+            "y": 0.3333333333333333,
+            "visibility": 0.99,
+            "presence": 0.99
+          },
+          "left_hip": {
+            "x": 0.5,
+            "y": 0.6666666666666666,
+            "visibility": 0.99,
+            "presence": 0.99
+          },
+          "right_hip": {
+            "x": 0.515625,
+            "y": 0.6666666666666666,
+            "visibility": 0.99,
+            "presence": 0.99
+          },
+          "left_knee": {
+            "x": 0.5,
+            "y": 0.8020833333333334,
+            "visibility": 0.99,
+            "presence": 0.99
+          },
+          "right_knee": {
+            "x": 0.515625,
+            "y": 0.8020833333333334,
+            "visibility": 0.99,
+            "presence": 0.99
+          },
+          "left_ankle": {
+            "x": 0.5,
+            "y": 0.9375,
+            "visibility": 0.99,
+            "presence": 0.99
+          },
+          "right_ankle": {
+            "x": 0.515625,
+            "y": 0.9375,
+            "visibility": 0.99,
+            "presence": 0.99
+          }
+        }
+      ],
+      "expected_measure_side": {
+        "values": {
+          "head_forward": 0.0,
+          "head_inclination": 0.0,
+          "trunk_inclination": 0.0
+        },
+        "quality": {
+          "head_forward": {
+            "valid": true,
+            "reason": "",
+            "view_width": 0.0625
+          },
+          "head_inclination": {
+            "valid": true,
+            "reason": "",
+            "view_width": 0.0625
+          },
+          "trunk_inclination": {
+            "valid": true,
+            "reason": "",
+            "view_width": 0.0625
+          }
+        },
+        "view_width": 0.0625
+      },
+      "expected_measure_all_angles": {
+        "values": {
+          "head_forward": -0.03125,
+          "head_inclination": -4.763641690726178,
+          "trunk_inclination": 0.0
+        },
+        "quality": {
+          "head_forward": {
+            "valid": true,
+            "reason": "",
+            "view_width": 0.0625
+          },
+          "head_inclination": {
+            "valid": true,
+            "reason": "",
+            "view_width": 0.0625
+          },
+          "trunk_inclination": {
+            "valid": true,
+            "reason": "",
+            "view_width": 0.0625
+          }
+        },
+        "view_width": 0.0625
+      },
+      "expected_measure_ranges_side": {
+        "values": {
+          "head_pitch": 74.05460409907715,
+          "head_forward": 0.0,
+          "head_inclination": 0.0,
+          "shoulder_clearance": 1.0489510489510487,
+          "hip_offset": -0.010180096345475951,
+          "torso_axis_tilt": 0.0,
+          "trunk_inclination": 0.0,
+          "knee_flexion": 0.0
+        },
+        "quality": {
+          "head_pitch": {
+            "valid": true,
+            "reason": "",
+            "view_width": null
+          },
+          "head_forward": {
+            "valid": true,
+            "reason": "",
+            "view_width": 0.0625
+          },
+          "head_inclination": {
+            "valid": true,
+            "reason": "",
+            "view_width": 0.0625
+          },
+          "shoulder_clearance": {
+            "valid": true,
+            "reason": "",
+            "view_width": null
+          },
+          "hip_offset": {
+            "valid": true,
+            "reason": "",
+            "view_width": null
+          },
+          "torso_axis_tilt": {
+            "valid": true,
+            "reason": "",
+            "view_width": null
+          },
+          "trunk_inclination": {
+            "valid": true,
+            "reason": "",
+            "view_width": 0.0625
+          },
+          "knee_flexion": {
+            "valid": true,
+            "reason": "",
+            "view_width": null
+          }
+        },
+        "view_width": 0.0625
+      }
+    },
+    {
+      "name": "forward_excursion_0",
+      "timestamp": 0.25,
+      "width": 640,
+      "height": 480,
+      "poses": [
+        {
+          "nose": {
+            "x": 0.5,
+            "y": 0.13541666666666666,
+            "visibility": 0.99,
+            "presence": 0.99
+          },
+          "left_ear": {
+            "x": 0.55,
+            "y": 0.20833333333333334,
+            "visibility": 0.99,
+            "presence": 0.99
+          },
+          "right_ear": {
+            "x": 0.515625,
+            "y": 0.20833333333333334,
+            "visibility": 0.99,
+            "presence": 0.99
+          },
+          "left_shoulder": {
+            "x": 0.5,
+            "y": 0.3333333333333333,
+            "visibility": 0.99,
+            "presence": 0.99
+          },
+          "right_shoulder": {
+            "x": 0.515625,
+            "y": 0.3333333333333333,
+            "visibility": 0.99,
+            "presence": 0.99
+          },
+          "left_hip": {
+            "x": 0.5,
+            "y": 0.6666666666666666,
+            "visibility": 0.99,
+            "presence": 0.99
+          },
+          "right_hip": {
+            "x": 0.515625,
+            "y": 0.6666666666666666,
+            "visibility": 0.99,
+            "presence": 0.99
+          },
+          "left_knee": {
+            "x": 0.5,
+            "y": 0.8020833333333334,
+            "visibility": 0.99,
+            "presence": 0.99
+          },
+          "right_knee": {
+            "x": 0.515625,
+            "y": 0.8020833333333334,
+            "visibility": 0.99,
+            "presence": 0.99
+          },
+          "left_ankle": {
+            "x": 0.5,
+            "y": 0.9375,
+            "visibility": 0.99,
+            "presence": 0.99
+          },
+          "right_ankle": {
+            "x": 0.515625,
+            "y": 0.9375,
+            "visibility": 0.99,
+            "presence": 0.99
+          }
+        }
+      ],
+      "expected_measure_side": {
+        "values": {
+          "head_forward": 0.2,
+          "head_inclination": 28.072486935852957,
+          "trunk_inclination": 0.0
+        },
+        "quality": {
+          "head_forward": {
+            "valid": true,
+            "reason": "",
+            "view_width": 0.0625
+          },
+          "head_inclination": {
+            "valid": true,
+            "reason": "",
+            "view_width": 0.0625
+          },
+          "trunk_inclination": {
+            "valid": true,
+            "reason": "",
+            "view_width": 0.0625
+          }
+        },
+        "view_width": 0.0625
+      },
+      "expected_measure_all_angles": {
+        "values": {
+          "head_forward": 0.16875,
+          "head_inclination": 24.22774531795417,
+          "trunk_inclination": 0.0
+        },
+        "quality": {
+          "head_forward": {
+            "valid": true,
+            "reason": "",
+            "view_width": 0.0625
+          },
+          "head_inclination": {
+            "valid": true,
+            "reason": "",
+            "view_width": 0.0625
+          },
+          "trunk_inclination": {
+            "valid": true,
+            "reason": "",
+            "view_width": 0.0625
+          }
+        },
+        "view_width": 0.0625
+      },
+      "expected_measure_ranges_side": {
+        "values": {
+          "head_pitch": 47.56377021146499,
+          "head_forward": 0.2,
+          "head_inclination": 28.072486935852957,
+          "shoulder_clearance": 1.0489510489510487,
+          "hip_offset": 0.02199578565952862,
+          "torso_axis_tilt": 0.0,
+          "trunk_inclination": 0.0,
+          "knee_flexion": 0.0
+        },
+        "quality": {
+          "head_pitch": {
+            "valid": true,
+            "reason": "",
+            "view_width": null
+          },
+          "head_forward": {
+            "valid": true,
+            "reason": "",
+            "view_width": 0.0625
+          },
+          "head_inclination": {
+            "valid": true,
+            "reason": "",
+            "view_width": 0.0625
+          },
+          "shoulder_clearance": {
+            "valid": true,
+            "reason": "",
+            "view_width": null
+          },
+          "hip_offset": {
+            "valid": true,
+            "reason": "",
+            "view_width": null
+          },
+          "torso_axis_tilt": {
+            "valid": true,
+            "reason": "",
+            "view_width": null
+          },
+          "trunk_inclination": {
+            "valid": true,
+            "reason": "",
+            "view_width": 0.0625
+          },
+          "knee_flexion": {
+            "valid": true,
+            "reason": "",
+            "view_width": null
+          }
+        },
+        "view_width": 0.0625
+      }
+    },
+    {
+      "name": "forward_excursion_1",
+      "timestamp": 0.4,
+      "width": 640,
+      "height": 480,
+      "poses": [
+        {
+          "nose": {
+            "x": 0.5,
+            "y": 0.13541666666666666,
+            "visibility": 0.99,
+            "presence": 0.99
+          },
+          "left_ear": {
+            "x": 0.55,
+            "y": 0.20833333333333334,
+            "visibility": 0.99,
+            "presence": 0.99
+          },
+          "right_ear": {
+            "x": 0.515625,
+            "y": 0.20833333333333334,
+            "visibility": 0.99,
+            "presence": 0.99
+          },
+          "left_shoulder": {
+            "x": 0.5,
+            "y": 0.3333333333333333,
+            "visibility": 0.99,
+            "presence": 0.99
+          },
+          "right_shoulder": {
+            "x": 0.515625,
+            "y": 0.3333333333333333,
+            "visibility": 0.99,
+            "presence": 0.99
+          },
+          "left_hip": {
+            "x": 0.5,
+            "y": 0.6666666666666666,
+            "visibility": 0.99,
+            "presence": 0.99
+          },
+          "right_hip": {
+            "x": 0.515625,
+            "y": 0.6666666666666666,
+            "visibility": 0.99,
+            "presence": 0.99
+          },
+          "left_knee": {
+            "x": 0.5,
+            "y": 0.8020833333333334,
+            "visibility": 0.99,
+            "presence": 0.99
+          },
+          "right_knee": {
+            "x": 0.515625,
+            "y": 0.8020833333333334,
+            "visibility": 0.99,
+            "presence": 0.99
+          },
+          "left_ankle": {
+            "x": 0.5,
+            "y": 0.9375,
+            "visibility": 0.99,
+            "presence": 0.99
+          },
+          "right_ankle": {
+            "x": 0.515625,
+            "y": 0.9375,
+            "visibility": 0.99,
+            "presence": 0.99
+          }
+        }
+      ],
+      "expected_measure_side": {
+        "values": {
+          "head_forward": 0.2,
+          "head_inclination": 28.072486935852957,
+          "trunk_inclination": 0.0
+        },
+        "quality": {
+          "head_forward": {
+            "valid": true,
+            "reason": "",
+            "view_width": 0.0625
+          },
+          "head_inclination": {
+            "valid": true,
+            "reason": "",
+            "view_width": 0.0625
+          },
+          "trunk_inclination": {
+            "valid": true,
+            "reason": "",
+            "view_width": 0.0625
+          }
+        },
+        "view_width": 0.0625
+      },
+      "expected_measure_all_angles": {
+        "values": {
+          "head_forward": 0.16875,
+          "head_inclination": 24.22774531795417,
+          "trunk_inclination": 0.0
+        },
+        "quality": {
+          "head_forward": {
+            "valid": true,
+            "reason": "",
+            "view_width": 0.0625
+          },
+          "head_inclination": {
+            "valid": true,
+            "reason": "",
+            "view_width": 0.0625
+          },
+          "trunk_inclination": {
+            "valid": true,
+            "reason": "",
+            "view_width": 0.0625
+          }
+        },
+        "view_width": 0.0625
+      },
+      "expected_measure_ranges_side": {
+        "values": {
+          "head_pitch": 47.56377021146499,
+          "head_forward": 0.2,
+          "head_inclination": 28.072486935852957,
+          "shoulder_clearance": 1.0489510489510487,
+          "hip_offset": 0.02199578565952862,
+          "torso_axis_tilt": 0.0,
+          "trunk_inclination": 0.0,
+          "knee_flexion": 0.0
+        },
+        "quality": {
+          "head_pitch": {
+            "valid": true,
+            "reason": "",
+            "view_width": null
+          },
+          "head_forward": {
+            "valid": true,
+            "reason": "",
+            "view_width": 0.0625
+          },
+          "head_inclination": {
+            "valid": true,
+            "reason": "",
+            "view_width": 0.0625
+          },
+          "shoulder_clearance": {
+            "valid": true,
+            "reason": "",
+            "view_width": null
+          },
+          "hip_offset": {
+            "valid": true,
+            "reason": "",
+            "view_width": null
+          },
+          "torso_axis_tilt": {
+            "valid": true,
+            "reason": "",
+            "view_width": null
+          },
+          "trunk_inclination": {
+            "valid": true,
+            "reason": "",
+            "view_width": 0.0625
+          },
+          "knee_flexion": {
+            "valid": true,
+            "reason": "",
+            "view_width": null
+          }
+        },
+        "view_width": 0.0625
+      }
+    },
+    {
+      "name": "forward_excursion_2",
+      "timestamp": 0.55,
+      "width": 640,
+      "height": 480,
+      "poses": [
+        {
+          "nose": {
+            "x": 0.5,
+            "y": 0.13541666666666666,
+            "visibility": 0.99,
+            "presence": 0.99
+          },
+          "left_ear": {
+            "x": 0.5375,
+            "y": 0.20833333333333334,
+            "visibility": 0.99,
+            "presence": 0.99
+          },
+          "right_ear": {
+            "x": 0.515625,
+            "y": 0.20833333333333334,
+            "visibility": 0.99,
+            "presence": 0.99
+          },
+          "left_shoulder": {
+            "x": 0.5,
+            "y": 0.3333333333333333,
+            "visibility": 0.99,
+            "presence": 0.99
+          },
+          "right_shoulder": {
+            "x": 0.515625,
+            "y": 0.3333333333333333,
+            "visibility": 0.99,
+            "presence": 0.99
+          },
+          "left_hip": {
+            "x": 0.5,
+            "y": 0.6666666666666666,
+            "visibility": 0.99,
+            "presence": 0.99
+          },
+          "right_hip": {
+            "x": 0.515625,
+            "y": 0.6666666666666666,
+            "visibility": 0.99,
+            "presence": 0.99
+          },
+          "left_knee": {
+            "x": 0.5,
+            "y": 0.8020833333333334,
+            "visibility": 0.99,
+            "presence": 0.99
+          },
+          "right_knee": {
+            "x": 0.515625,
+            "y": 0.8020833333333334,
+            "visibility": 0.99,
+            "presence": 0.99
+          },
+          "left_ankle": {
+            "x": 0.5,
+            "y": 0.9375,
+            "visibility": 0.99,
+            "presence": 0.99
+          },
+          "right_ankle": {
+            "x": 0.515625,
+            "y": 0.9375,
+            "visibility": 0.99,
+            "presence": 0.99
+          }
+        }
+      ],
+      "expected_measure_side": {
+        "values": {
+          "head_forward": 0.15,
+          "head_inclination": 21.80140948635181,
+          "trunk_inclination": 0.0
+        },
+        "quality": {
+          "head_forward": {
+            "valid": true,
+            "reason": "",
+            "view_width": 0.0625
+          },
+          "head_inclination": {
+            "valid": true,
+            "reason": "",
+            "view_width": 0.0625
+          },
+          "trunk_inclination": {
+            "valid": true,
+            "reason": "",
+            "view_width": 0.0625
+          }
+        },
+        "view_width": 0.0625
+      },
+      "expected_measure_all_angles": {
+        "values": {
+          "head_forward": 0.11875,
+          "head_inclination": 17.571258778322424,
+          "trunk_inclination": 0.0
+        },
+        "quality": {
+          "head_forward": {
+            "valid": true,
+            "reason": "",
+            "view_width": 0.0625
+          },
+          "head_inclination": {
+            "valid": true,
+            "reason": "",
+            "view_width": 0.0625
+          },
+          "trunk_inclination": {
+            "valid": true,
+            "reason": "",
+            "view_width": 0.0625
+          }
+        },
+        "view_width": 0.0625
+      },
+      "expected_measure_ranges_side": {
+        "values": {
+          "head_pitch": 55.5610106911964,
+          "head_forward": 0.15,
+          "head_inclination": 21.80140948635181,
+          "shoulder_clearance": 1.0489510489510487,
+          "hip_offset": 0.015255808616532841,
+          "torso_axis_tilt": 0.0,
+          "trunk_inclination": 0.0,
+          "knee_flexion": 0.0
+        },
+        "quality": {
+          "head_pitch": {
+            "valid": true,
+            "reason": "",
+            "view_width": null
+          },
+          "head_forward": {
+            "valid": true,
+            "reason": "",
+            "view_width": 0.0625
+          },
+          "head_inclination": {
+            "valid": true,
+            "reason": "",
+            "view_width": 0.0625
+          },
+          "shoulder_clearance": {
+            "valid": true,
+            "reason": "",
+            "view_width": null
+          },
+          "hip_offset": {
+            "valid": true,
+            "reason": "",
+            "view_width": null
+          },
+          "torso_axis_tilt": {
+            "valid": true,
+            "reason": "",
+            "view_width": null
+          },
+          "trunk_inclination": {
+            "valid": true,
+            "reason": "",
+            "view_width": 0.0625
+          },
+          "knee_flexion": {
+            "valid": true,
+            "reason": "",
+            "view_width": null
+          }
+        },
+        "view_width": 0.0625
+      }
+    },
+    {
+      "name": "missing_ear_occlusion",
+      "timestamp": 0.7,
+      "width": 640,
+      "height": 480,
+      "poses": [
+        {
+          "nose": {
+            "x": 0.5,
+            "y": 0.13541666666666666,
+            "visibility": 0.99,
+            "presence": 0.99
+          },
+          "right_ear": {
+            "x": 0.515625,
+            "y": 0.20833333333333334,
+            "visibility": 0.99,
+            "presence": 0.99
+          },
+          "left_shoulder": {
+            "x": 0.5,
+            "y": 0.3333333333333333,
+            "visibility": 0.99,
+            "presence": 0.99
+          },
+          "right_shoulder": {
+            "x": 0.515625,
+            "y": 0.3333333333333333,
+            "visibility": 0.99,
+            "presence": 0.99
+          },
+          "left_hip": {
+            "x": 0.5,
+            "y": 0.6666666666666666,
+            "visibility": 0.99,
+            "presence": 0.99
+          },
+          "right_hip": {
+            "x": 0.515625,
+            "y": 0.6666666666666666,
+            "visibility": 0.99,
+            "presence": 0.99
+          },
+          "left_knee": {
+            "x": 0.5,
+            "y": 0.8020833333333334,
+            "visibility": 0.99,
+            "presence": 0.99
+          },
+          "right_knee": {
+            "x": 0.515625,
+            "y": 0.8020833333333334,
+            "visibility": 0.99,
+            "presence": 0.99
+          },
+          "left_ankle": {
+            "x": 0.5,
+            "y": 0.9375,
+            "visibility": 0.99,
+            "presence": 0.99
+          },
+          "right_ankle": {
+            "x": 0.515625,
+            "y": 0.9375,
+            "visibility": 0.99,
+            "presence": 0.99
+          }
+        }
+      ],
+      "expected_measure_side": {
+        "values": {
+          "head_forward": null,
+          "head_inclination": null,
+          "trunk_inclination": 0.0
+        },
+        "quality": {
+          "head_forward": {
+            "valid": false,
+            "reason": "Cannot assess: ear not visible",
+            "view_width": 0.0625
+          },
+          "head_inclination": {
+            "valid": false,
+            "reason": "Cannot assess: ear not visible",
+            "view_width": 0.0625
+          },
+          "trunk_inclination": {
+            "valid": true,
+            "reason": "",
+            "view_width": 0.0625
+          }
+        },
+        "view_width": 0.0625
+      },
+      "expected_measure_all_angles": {
+        "values": {
+          "head_forward": 0.03125,
+          "head_inclination": 4.763641690726178,
+          "trunk_inclination": 0.0
+        },
+        "quality": {
+          "head_forward": {
+            "valid": true,
+            "reason": "",
+            "view_width": 0.0625
+          },
+          "head_inclination": {
+            "valid": true,
+            "reason": "",
+            "view_width": 0.0625
+          },
+          "trunk_inclination": {
+            "valid": true,
+            "reason": "",
+            "view_width": 0.0625
+          }
+        },
+        "view_width": 0.0625
+      },
+      "expected_measure_ranges_side": {
+        "values": {
+          "head_pitch": 74.05460409907715,
+          "head_forward": null,
+          "head_inclination": null,
+          "shoulder_clearance": 1.0489510489510487,
+          "hip_offset": -0.010180096345475951,
+          "torso_axis_tilt": 0.0,
+          "trunk_inclination": 0.0,
+          "knee_flexion": 0.0
+        },
+        "quality": {
+          "head_pitch": {
+            "valid": true,
+            "reason": "",
+            "view_width": null
+          },
+          "head_forward": {
+            "valid": false,
+            "reason": "Cannot assess: ear not visible",
+            "view_width": 0.0625
+          },
+          "head_inclination": {
+            "valid": false,
+            "reason": "Cannot assess: ear not visible",
+            "view_width": 0.0625
+          },
+          "shoulder_clearance": {
+            "valid": true,
+            "reason": "",
+            "view_width": null
+          },
+          "hip_offset": {
+            "valid": true,
+            "reason": "",
+            "view_width": null
+          },
+          "torso_axis_tilt": {
+            "valid": true,
+            "reason": "",
+            "view_width": null
+          },
+          "trunk_inclination": {
+            "valid": true,
+            "reason": "",
+            "view_width": 0.0625
+          },
+          "knee_flexion": {
+            "valid": true,
+            "reason": "",
+            "view_width": null
+          }
+        },
+        "view_width": 0.0625
+      }
+    },
+    {
+      "name": "low_vis_ear",
+      "timestamp": 0.85,
+      "width": 640,
+      "height": 480,
+      "poses": [
+        {
+          "nose": {
+            "x": 0.5,
+            "y": 0.13541666666666666,
+            "visibility": 0.99,
+            "presence": 0.99
+          },
+          "left_ear": {
+            "x": 0.5,
+            "y": 0.20833333333333334,
+            "visibility": 0.2,
+            "presence": 0.99
+          },
+          "right_ear": {
+            "x": 0.515625,
+            "y": 0.20833333333333334,
+            "visibility": 0.99,
+            "presence": 0.99
+          },
+          "left_shoulder": {
+            "x": 0.5,
+            "y": 0.3333333333333333,
+            "visibility": 0.99,
+            "presence": 0.99
+          },
+          "right_shoulder": {
+            "x": 0.515625,
+            "y": 0.3333333333333333,
+            "visibility": 0.99,
+            "presence": 0.99
+          },
+          "left_hip": {
+            "x": 0.5,
+            "y": 0.6666666666666666,
+            "visibility": 0.99,
+            "presence": 0.99
+          },
+          "right_hip": {
+            "x": 0.515625,
+            "y": 0.6666666666666666,
+            "visibility": 0.99,
+            "presence": 0.99
+          },
+          "left_knee": {
+            "x": 0.5,
+            "y": 0.8020833333333334,
+            "visibility": 0.99,
+            "presence": 0.99
+          },
+          "right_knee": {
+            "x": 0.515625,
+            "y": 0.8020833333333334,
+            "visibility": 0.99,
+            "presence": 0.99
+          },
+          "left_ankle": {
+            "x": 0.5,
+            "y": 0.9375,
+            "visibility": 0.99,
+            "presence": 0.99
+          },
+          "right_ankle": {
+            "x": 0.515625,
+            "y": 0.9375,
+            "visibility": 0.99,
+            "presence": 0.99
+          }
+        }
+      ],
+      "expected_measure_side": {
+        "values": {
+          "head_forward": null,
+          "head_inclination": null,
+          "trunk_inclination": 0.0
+        },
+        "quality": {
+          "head_forward": {
+            "valid": false,
+            "reason": "Cannot assess: ear not visible",
+            "view_width": 0.0625
+          },
+          "head_inclination": {
+            "valid": false,
+            "reason": "Cannot assess: ear not visible",
+            "view_width": 0.0625
+          },
+          "trunk_inclination": {
+            "valid": true,
+            "reason": "",
+            "view_width": 0.0625
+          }
+        },
+        "view_width": 0.0625
+      },
+      "expected_measure_all_angles": {
+        "values": {
+          "head_forward": 0.03125,
+          "head_inclination": 4.763641690726178,
+          "trunk_inclination": 0.0
+        },
+        "quality": {
+          "head_forward": {
+            "valid": true,
+            "reason": "",
+            "view_width": 0.0625
+          },
+          "head_inclination": {
+            "valid": true,
+            "reason": "",
+            "view_width": 0.0625
+          },
+          "trunk_inclination": {
+            "valid": true,
+            "reason": "",
+            "view_width": 0.0625
+          }
+        },
+        "view_width": 0.0625
+      },
+      "expected_measure_ranges_side": {
+        "values": {
+          "head_pitch": 74.05460409907715,
+          "head_forward": null,
+          "head_inclination": null,
+          "shoulder_clearance": 1.0489510489510487,
+          "hip_offset": -0.010180096345475951,
+          "torso_axis_tilt": 0.0,
+          "trunk_inclination": 0.0,
+          "knee_flexion": 0.0
+        },
+        "quality": {
+          "head_pitch": {
+            "valid": true,
+            "reason": "",
+            "view_width": null
+          },
+          "head_forward": {
+            "valid": false,
+            "reason": "Cannot assess: ear not visible",
+            "view_width": 0.0625
+          },
+          "head_inclination": {
+            "valid": false,
+            "reason": "Cannot assess: ear not visible",
+            "view_width": 0.0625
+          },
+          "shoulder_clearance": {
+            "valid": true,
+            "reason": "",
+            "view_width": null
+          },
+          "hip_offset": {
+            "valid": true,
+            "reason": "",
+            "view_width": null
+          },
+          "torso_axis_tilt": {
+            "valid": true,
+            "reason": "",
+            "view_width": null
+          },
+          "trunk_inclination": {
+            "valid": true,
+            "reason": "",
+            "view_width": 0.0625
+          },
+          "knee_flexion": {
+            "valid": true,
+            "reason": "",
+            "view_width": null
+          }
+        },
+        "view_width": 0.0625
+      }
+    },
+    {
+      "name": "empty_dropout",
+      "timestamp": 1.0,
+      "width": 640,
+      "height": 480,
+      "poses": [],
+      "expected_measure_side": {
+        "values": {
+          "head_forward": null,
+          "head_inclination": null,
+          "trunk_inclination": null
+        },
+        "quality": {
+          "head_forward": {
+            "valid": false,
+            "reason": "No person detected",
+            "view_width": null
+          },
+          "head_inclination": {
+            "valid": false,
+            "reason": "No person detected",
+            "view_width": null
+          },
+          "trunk_inclination": {
+            "valid": false,
+            "reason": "No person detected",
+            "view_width": null
+          }
+        },
+        "view_width": null
+      },
+      "expected_measure_all_angles": {
+        "values": {
+          "head_forward": null,
+          "head_inclination": null,
+          "trunk_inclination": null
+        },
+        "quality": {
+          "head_forward": {
+            "valid": false,
+            "reason": "No person detected",
+            "view_width": null
+          },
+          "head_inclination": {
+            "valid": false,
+            "reason": "No person detected",
+            "view_width": null
+          },
+          "trunk_inclination": {
+            "valid": false,
+            "reason": "No person detected",
+            "view_width": null
+          }
+        },
+        "view_width": null
+      },
+      "expected_measure_ranges_side": {
+        "values": {
+          "head_pitch": null,
+          "head_forward": null,
+          "head_inclination": null,
+          "shoulder_clearance": null,
+          "hip_offset": null,
+          "torso_axis_tilt": null,
+          "trunk_inclination": null,
+          "knee_flexion": null
+        },
+        "quality": {
+          "head_pitch": {
+            "valid": false,
+            "reason": "Dancer tracking unavailable or ambiguous",
+            "view_width": null
+          },
+          "head_forward": {
+            "valid": false,
+            "reason": "Dancer tracking unavailable or ambiguous",
+            "view_width": null
+          },
+          "head_inclination": {
+            "valid": false,
+            "reason": "Dancer tracking unavailable or ambiguous",
+            "view_width": null
+          },
+          "shoulder_clearance": {
+            "valid": false,
+            "reason": "Dancer tracking unavailable or ambiguous",
+            "view_width": null
+          },
+          "hip_offset": {
+            "valid": false,
+            "reason": "Dancer tracking unavailable or ambiguous",
+            "view_width": null
+          },
+          "torso_axis_tilt": {
+            "valid": false,
+            "reason": "Dancer tracking unavailable or ambiguous",
+            "view_width": null
+          },
+          "trunk_inclination": {
+            "valid": false,
+            "reason": "Dancer tracking unavailable or ambiguous",
+            "view_width": null
+          },
+          "knee_flexion": {
+            "valid": false,
+            "reason": "Dancer tracking unavailable or ambiguous",
+            "view_width": null
+          }
+        },
+        "view_width": null
+      }
+    },
+    {
+      "name": "two_person_ambiguous",
+      "timestamp": 1.15,
+      "width": 640,
+      "height": 480,
+      "poses": [
+        {
+          "nose": {
+            "x": 0.5,
+            "y": 0.13541666666666666,
+            "visibility": 0.99,
+            "presence": 0.99
+          },
+          "left_ear": {
+            "x": 0.5,
+            "y": 0.20833333333333334,
+            "visibility": 0.99,
+            "presence": 0.99
+          },
+          "right_ear": {
+            "x": 0.515625,
+            "y": 0.20833333333333334,
+            "visibility": 0.99,
+            "presence": 0.99
+          },
+          "left_shoulder": {
+            "x": 0.5,
+            "y": 0.3333333333333333,
+            "visibility": 0.99,
+            "presence": 0.99
+          },
+          "right_shoulder": {
+            "x": 0.515625,
+            "y": 0.3333333333333333,
+            "visibility": 0.99,
+            "presence": 0.99
+          },
+          "left_hip": {
+            "x": 0.5,
+            "y": 0.6666666666666666,
+            "visibility": 0.99,
+            "presence": 0.99
+          },
+          "right_hip": {
+            "x": 0.515625,
+            "y": 0.6666666666666666,
+            "visibility": 0.99,
+            "presence": 0.99
+          },
+          "left_knee": {
+            "x": 0.5,
+            "y": 0.8020833333333334,
+            "visibility": 0.99,
+            "presence": 0.99
+          },
+          "right_knee": {
+            "x": 0.515625,
+            "y": 0.8020833333333334,
+            "visibility": 0.99,
+            "presence": 0.99
+          },
+          "left_ankle": {
+            "x": 0.5,
+            "y": 0.9375,
+            "visibility": 0.99,
+            "presence": 0.99
+          },
+          "right_ankle": {
+            "x": 0.515625,
+            "y": 0.9375,
+            "visibility": 0.99,
+            "presence": 0.99
+          }
+        },
+        {
+          "nose": {
+            "x": 0.5,
+            "y": 0.13541666666666666,
+            "visibility": 0.99,
+            "presence": 0.99
+          },
+          "left_ear": {
+            "x": 0.5,
+            "y": 0.20833333333333334,
+            "visibility": 0.99,
+            "presence": 0.99
+          },
+          "right_ear": {
+            "x": 0.515625,
+            "y": 0.20833333333333334,
+            "visibility": 0.99,
+            "presence": 0.99
+          },
+          "left_shoulder": {
+            "x": 0.5,
+            "y": 0.3333333333333333,
+            "visibility": 0.99,
+            "presence": 0.99
+          },
+          "right_shoulder": {
+            "x": 0.515625,
+            "y": 0.3333333333333333,
+            "visibility": 0.99,
+            "presence": 0.99
+          },
+          "left_hip": {
+            "x": 0.5,
+            "y": 0.6666666666666666,
+            "visibility": 0.99,
+            "presence": 0.99
+          },
+          "right_hip": {
+            "x": 0.515625,
+            "y": 0.6666666666666666,
+            "visibility": 0.99,
+            "presence": 0.99
+          },
+          "left_knee": {
+            "x": 0.5,
+            "y": 0.8020833333333334,
+            "visibility": 0.99,
+            "presence": 0.99
+          },
+          "right_knee": {
+            "x": 0.515625,
+            "y": 0.8020833333333334,
+            "visibility": 0.99,
+            "presence": 0.99
+          },
+          "left_ankle": {
+            "x": 0.5,
+            "y": 0.9375,
+            "visibility": 0.99,
+            "presence": 0.99
+          },
+          "right_ankle": {
+            "x": 0.515625,
+            "y": 0.9375,
+            "visibility": 0.99,
+            "presence": 0.99
+          }
+        }
+      ],
+      "expected_measure_side": {
+        "values": {
+          "head_forward": null,
+          "head_inclination": null,
+          "trunk_inclination": null
+        },
+        "quality": {
+          "head_forward": {
+            "valid": false,
+            "reason": "One-person mode only",
+            "view_width": null
+          },
+          "head_inclination": {
+            "valid": false,
+            "reason": "One-person mode only",
+            "view_width": null
+          },
+          "trunk_inclination": {
+            "valid": false,
+            "reason": "One-person mode only",
+            "view_width": null
+          }
+        },
+        "view_width": null
+      },
+      "expected_measure_all_angles": {
+        "values": {
+          "head_forward": null,
+          "head_inclination": null,
+          "trunk_inclination": null
+        },
+        "quality": {
+          "head_forward": {
+            "valid": false,
+            "reason": "One-person mode only",
+            "view_width": null
+          },
+          "head_inclination": {
+            "valid": false,
+            "reason": "One-person mode only",
+            "view_width": null
+          },
+          "trunk_inclination": {
+            "valid": false,
+            "reason": "One-person mode only",
+            "view_width": null
+          }
+        },
+        "view_width": null
+      },
+      "expected_measure_ranges_side": {
+        "values": {
+          "head_pitch": null,
+          "head_forward": null,
+          "head_inclination": null,
+          "shoulder_clearance": null,
+          "hip_offset": null,
+          "torso_axis_tilt": null,
+          "trunk_inclination": null,
+          "knee_flexion": null
+        },
+        "quality": {
+          "head_pitch": {
+            "valid": false,
+            "reason": "Dancer tracking unavailable or ambiguous",
+            "view_width": null
+          },
+          "head_forward": {
+            "valid": false,
+            "reason": "Dancer tracking unavailable or ambiguous",
+            "view_width": null
+          },
+          "head_inclination": {
+            "valid": false,
+            "reason": "Dancer tracking unavailable or ambiguous",
+            "view_width": null
+          },
+          "shoulder_clearance": {
+            "valid": false,
+            "reason": "Dancer tracking unavailable or ambiguous",
+            "view_width": null
+          },
+          "hip_offset": {
+            "valid": false,
+            "reason": "Dancer tracking unavailable or ambiguous",
+            "view_width": null
+          },
+          "torso_axis_tilt": {
+            "valid": false,
+            "reason": "Dancer tracking unavailable or ambiguous",
+            "view_width": null
+          },
+          "trunk_inclination": {
+            "valid": false,
+            "reason": "Dancer tracking unavailable or ambiguous",
+            "view_width": null
+          },
+          "knee_flexion": {
+            "valid": false,
+            "reason": "Dancer tracking unavailable or ambiguous",
+            "view_width": null
+          }
+        },
+        "view_width": null
+      }
+    },
+    {
+      "name": "recovery_0",
+      "timestamp": 1.3,
+      "width": 640,
+      "height": 480,
+      "poses": [
+        {
+          "nose": {
+            "x": 0.5,
+            "y": 0.13541666666666666,
+            "visibility": 0.99,
+            "presence": 0.99
+          },
+          "left_ear": {
+            "x": 0.5,
+            "y": 0.20833333333333334,
+            "visibility": 0.99,
+            "presence": 0.99
+          },
+          "right_ear": {
+            "x": 0.515625,
+            "y": 0.20833333333333334,
+            "visibility": 0.99,
+            "presence": 0.99
+          },
+          "left_shoulder": {
+            "x": 0.5,
+            "y": 0.3333333333333333,
+            "visibility": 0.99,
+            "presence": 0.99
+          },
+          "right_shoulder": {
+            "x": 0.515625,
+            "y": 0.3333333333333333,
+            "visibility": 0.99,
+            "presence": 0.99
+          },
+          "left_hip": {
+            "x": 0.5,
+            "y": 0.6666666666666666,
+            "visibility": 0.99,
+            "presence": 0.99
+          },
+          "right_hip": {
+            "x": 0.515625,
+            "y": 0.6666666666666666,
+            "visibility": 0.99,
+            "presence": 0.99
+          },
+          "left_knee": {
+            "x": 0.5,
+            "y": 0.8020833333333334,
+            "visibility": 0.99,
+            "presence": 0.99
+          },
+          "right_knee": {
+            "x": 0.515625,
+            "y": 0.8020833333333334,
+            "visibility": 0.99,
+            "presence": 0.99
+          },
+          "left_ankle": {
+            "x": 0.5,
+            "y": 0.9375,
+            "visibility": 0.99,
+            "presence": 0.99
+          },
+          "right_ankle": {
+            "x": 0.515625,
+            "y": 0.9375,
+            "visibility": 0.99,
+            "presence": 0.99
+          }
+        }
+      ],
+      "expected_measure_side": {
+        "values": {
+          "head_forward": 0.0,
+          "head_inclination": 0.0,
+          "trunk_inclination": 0.0
+        },
+        "quality": {
+          "head_forward": {
+            "valid": true,
+            "reason": "",
+            "view_width": 0.0625
+          },
+          "head_inclination": {
+            "valid": true,
+            "reason": "",
+            "view_width": 0.0625
+          },
+          "trunk_inclination": {
+            "valid": true,
+            "reason": "",
+            "view_width": 0.0625
+          }
+        },
+        "view_width": 0.0625
+      },
+      "expected_measure_all_angles": {
+        "values": {
+          "head_forward": -0.03125,
+          "head_inclination": -4.763641690726178,
+          "trunk_inclination": 0.0
+        },
+        "quality": {
+          "head_forward": {
+            "valid": true,
+            "reason": "",
+            "view_width": 0.0625
+          },
+          "head_inclination": {
+            "valid": true,
+            "reason": "",
+            "view_width": 0.0625
+          },
+          "trunk_inclination": {
+            "valid": true,
+            "reason": "",
+            "view_width": 0.0625
+          }
+        },
+        "view_width": 0.0625
+      },
+      "expected_measure_ranges_side": {
+        "values": {
+          "head_pitch": 74.05460409907715,
+          "head_forward": 0.0,
+          "head_inclination": 0.0,
+          "shoulder_clearance": 1.0489510489510487,
+          "hip_offset": -0.010180096345475951,
+          "torso_axis_tilt": 0.0,
+          "trunk_inclination": 0.0,
+          "knee_flexion": 0.0
+        },
+        "quality": {
+          "head_pitch": {
+            "valid": true,
+            "reason": "",
+            "view_width": null
+          },
+          "head_forward": {
+            "valid": true,
+            "reason": "",
+            "view_width": 0.0625
+          },
+          "head_inclination": {
+            "valid": true,
+            "reason": "",
+            "view_width": 0.0625
+          },
+          "shoulder_clearance": {
+            "valid": true,
+            "reason": "",
+            "view_width": null
+          },
+          "hip_offset": {
+            "valid": true,
+            "reason": "",
+            "view_width": null
+          },
+          "torso_axis_tilt": {
+            "valid": true,
+            "reason": "",
+            "view_width": null
+          },
+          "trunk_inclination": {
+            "valid": true,
+            "reason": "",
+            "view_width": 0.0625
+          },
+          "knee_flexion": {
+            "valid": true,
+            "reason": "",
+            "view_width": null
+          }
+        },
+        "view_width": 0.0625
+      }
+    },
+    {
+      "name": "recovery_1",
+      "timestamp": 1.5,
+      "width": 640,
+      "height": 480,
+      "poses": [
+        {
+          "nose": {
+            "x": 0.5,
+            "y": 0.13541666666666666,
+            "visibility": 0.99,
+            "presence": 0.99
+          },
+          "left_ear": {
+            "x": 0.475,
+            "y": 0.20833333333333334,
+            "visibility": 0.99,
+            "presence": 0.99
+          },
+          "right_ear": {
+            "x": 0.515625,
+            "y": 0.20833333333333334,
+            "visibility": 0.99,
+            "presence": 0.99
+          },
+          "left_shoulder": {
+            "x": 0.5,
+            "y": 0.3333333333333333,
+            "visibility": 0.99,
+            "presence": 0.99
+          },
+          "right_shoulder": {
+            "x": 0.515625,
+            "y": 0.3333333333333333,
+            "visibility": 0.99,
+            "presence": 0.99
+          },
+          "left_hip": {
+            "x": 0.5,
+            "y": 0.6666666666666666,
+            "visibility": 0.99,
+            "presence": 0.99
+          },
+          "right_hip": {
+            "x": 0.515625,
+            "y": 0.6666666666666666,
+            "visibility": 0.99,
+            "presence": 0.99
+          },
+          "left_knee": {
+            "x": 0.5,
+            "y": 0.8020833333333334,
+            "visibility": 0.99,
+            "presence": 0.99
+          },
+          "right_knee": {
+            "x": 0.515625,
+            "y": 0.8020833333333334,
+            "visibility": 0.99,
+            "presence": 0.99
+          },
+          "left_ankle": {
+            "x": 0.5,
+            "y": 0.9375,
+            "visibility": 0.99,
+            "presence": 0.99
+          },
+          "right_ankle": {
+            "x": 0.515625,
+            "y": 0.9375,
+            "visibility": 0.99,
+            "presence": 0.99
+          }
+        }
+      ],
+      "expected_measure_side": {
+        "values": {
+          "head_forward": -0.1,
+          "head_inclination": -14.931417178137554,
+          "trunk_inclination": 0.0
+        },
+        "quality": {
+          "head_forward": {
+            "valid": true,
+            "reason": "",
+            "view_width": 0.0625
+          },
+          "head_inclination": {
+            "valid": true,
+            "reason": "",
+            "view_width": 0.0625
+          },
+          "trunk_inclination": {
+            "valid": true,
+            "reason": "",
+            "view_width": 0.0625
+          }
+        },
+        "view_width": 0.0625
+      },
+      "expected_measure_all_angles": {
+        "values": {
+          "head_forward": -0.13125,
+          "head_inclination": -19.290046219188735,
+          "trunk_inclination": 0.0
+        },
+        "quality": {
+          "head_forward": {
+            "valid": true,
+            "reason": "",
+            "view_width": 0.0625
+          },
+          "head_inclination": {
+            "valid": true,
+            "reason": "",
+            "view_width": 0.0625
+          },
+          "trunk_inclination": {
+            "valid": true,
+            "reason": "",
+            "view_width": 0.0625
+          }
+        },
+        "view_width": 0.0625
+      },
+      "expected_measure_ranges_side": {
+        "values": {
+          "head_pitch": 60.875946505222565,
+          "head_forward": -0.1,
+          "head_inclination": -14.931417178137554,
+          "shoulder_clearance": 1.0489510489510487,
+          "hip_offset": -0.02702277838333633,
+          "torso_axis_tilt": 0.0,
+          "trunk_inclination": 0.0,
+          "knee_flexion": 0.0
+        },
+        "quality": {
+          "head_pitch": {
+            "valid": true,
+            "reason": "",
+            "view_width": null
+          },
+          "head_forward": {
+            "valid": true,
+            "reason": "",
+            "view_width": 0.0625
+          },
+          "head_inclination": {
+            "valid": true,
+            "reason": "",
+            "view_width": 0.0625
+          },
+          "shoulder_clearance": {
+            "valid": true,
+            "reason": "",
+            "view_width": null
+          },
+          "hip_offset": {
+            "valid": true,
+            "reason": "",
+            "view_width": null
+          },
+          "torso_axis_tilt": {
+            "valid": true,
+            "reason": "",
+            "view_width": null
+          },
+          "trunk_inclination": {
+            "valid": true,
+            "reason": "",
+            "view_width": 0.0625
+          },
+          "knee_flexion": {
+            "valid": true,
+            "reason": "",
+            "view_width": null
+          }
+        },
+        "view_width": 0.0625
+      }
+    },
+    {
+      "name": "recovery_2",
+      "timestamp": 1.75,
+      "width": 640,
+      "height": 480,
+      "poses": [
+        {
+          "nose": {
+            "x": 0.5,
+            "y": 0.13541666666666666,
+            "visibility": 0.99,
+            "presence": 0.99
+          },
+          "left_ear": {
+            "x": 0.5,
+            "y": 0.20833333333333334,
+            "visibility": 0.99,
+            "presence": 0.99
+          },
+          "right_ear": {
+            "x": 0.515625,
+            "y": 0.20833333333333334,
+            "visibility": 0.99,
+            "presence": 0.99
+          },
+          "left_shoulder": {
+            "x": 0.5,
+            "y": 0.3333333333333333,
+            "visibility": 0.99,
+            "presence": 0.99
+          },
+          "right_shoulder": {
+            "x": 0.515625,
+            "y": 0.3333333333333333,
+            "visibility": 0.99,
+            "presence": 0.99
+          },
+          "left_hip": {
+            "x": 0.5,
+            "y": 0.6666666666666666,
+            "visibility": 0.99,
+            "presence": 0.99
+          },
+          "right_hip": {
+            "x": 0.515625,
+            "y": 0.6666666666666666,
+            "visibility": 0.99,
+            "presence": 0.99
+          },
+          "left_knee": {
+            "x": 0.5,
+            "y": 0.8020833333333334,
+            "visibility": 0.99,
+            "presence": 0.99
+          },
+          "right_knee": {
+            "x": 0.515625,
+            "y": 0.8020833333333334,
+            "visibility": 0.99,
+            "presence": 0.99
+          },
+          "left_ankle": {
+            "x": 0.5,
+            "y": 0.9375,
+            "visibility": 0.99,
+            "presence": 0.99
+          },
+          "right_ankle": {
+            "x": 0.515625,
+            "y": 0.9375,
+            "visibility": 0.99,
+            "presence": 0.99
+          }
+        }
+      ],
+      "expected_measure_side": {
+        "values": {
+          "head_forward": 0.0,
+          "head_inclination": 0.0,
+          "trunk_inclination": 0.0
+        },
+        "quality": {
+          "head_forward": {
+            "valid": true,
+            "reason": "",
+            "view_width": 0.0625
+          },
+          "head_inclination": {
+            "valid": true,
+            "reason": "",
+            "view_width": 0.0625
+          },
+          "trunk_inclination": {
+            "valid": true,
+            "reason": "",
+            "view_width": 0.0625
+          }
+        },
+        "view_width": 0.0625
+      },
+      "expected_measure_all_angles": {
+        "values": {
+          "head_forward": -0.03125,
+          "head_inclination": -4.763641690726178,
+          "trunk_inclination": 0.0
+        },
+        "quality": {
+          "head_forward": {
+            "valid": true,
+            "reason": "",
+            "view_width": 0.0625
+          },
+          "head_inclination": {
+            "valid": true,
+            "reason": "",
+            "view_width": 0.0625
+          },
+          "trunk_inclination": {
+            "valid": true,
+            "reason": "",
+            "view_width": 0.0625
+          }
+        },
+        "view_width": 0.0625
+      },
+      "expected_measure_ranges_side": {
+        "values": {
+          "head_pitch": 74.05460409907715,
+          "head_forward": 0.0,
+          "head_inclination": 0.0,
+          "shoulder_clearance": 1.0489510489510487,
+          "hip_offset": -0.010180096345475951,
+          "torso_axis_tilt": 0.0,
+          "trunk_inclination": 0.0,
+          "knee_flexion": 0.0
+        },
+        "quality": {
+          "head_pitch": {
+            "valid": true,
+            "reason": "",
+            "view_width": null
+          },
+          "head_forward": {
+            "valid": true,
+            "reason": "",
+            "view_width": 0.0625
+          },
+          "head_inclination": {
+            "valid": true,
+            "reason": "",
+            "view_width": 0.0625
+          },
+          "shoulder_clearance": {
+            "valid": true,
+            "reason": "",
+            "view_width": null
+          },
+          "hip_offset": {
+            "valid": true,
+            "reason": "",
+            "view_width": null
+          },
+          "torso_axis_tilt": {
+            "valid": true,
+            "reason": "",
+            "view_width": null
+          },
+          "trunk_inclination": {
+            "valid": true,
+            "reason": "",
+            "view_width": 0.0625
+          },
+          "knee_flexion": {
+            "valid": true,
+            "reason": "",
+            "view_width": null
+          }
+        },
+        "view_width": 0.0625
+      }
+    }
+  ]
+}
