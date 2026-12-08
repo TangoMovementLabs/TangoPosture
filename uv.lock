@@ -186,7 +186,7 @@ wheels = [
 [[package]]
 name = "movement-core"
 version = "0.1.0"
-source = { git = "https://github.com/TangoMovementLabs/MovementCore.git?rev=25a48909e619f540098fc9e341d248b9caf64603#25a48909e619f540098fc9e341d248b9caf64603" }
+source = { git = "https://github.com/TangoMovementLabs/MovementCore.git?rev=ed8e5d7dc645994e027c53ffe6838c24d21d8cac#ed8e5d7dc645994e027c53ffe6838c24d21d8cac" }
 dependencies = [
     { name = "numpy" },
 ]
@@ -613,7 +613,7 @@ packaging = [
 requires-dist = [
     { name = "markdown", specifier = "==3.10.2" },
     { name = "mediapipe", specifier = "==0.10.31" },
-    { name = "movement-core", extras = ["mediapipe"], git = "https://github.com/TangoMovementLabs/MovementCore.git?rev=25a48909e619f540098fc9e341d248b9caf64603" },
+    { name = "movement-core", extras = ["mediapipe"], git = "https://github.com/TangoMovementLabs/MovementCore.git?rev=ed8e5d7dc645994e027c53ffe6838c24d21d8cac" },
     { name = "numpy", specifier = "==2.4.6" },
     { name = "opencv-python", specifier = "==5.0.0.93" },
     { name = "pydantic", specifier = "==2.14.2" },
