@@ -6,14 +6,7 @@ import math
 from dataclasses import asdict
 from uuid import uuid4
 
-from movement_core import (
-    FrameAnalysisResult,
-    IdentityRecord,
-    ObservationEnvelope,
-    ObservationSource,
-    PersonObservation,
-    seconds_to_timestamp_ms,
-)
+from movement_core import FrameAnalysisResult
 from movement_core import Landmark as CoreLandmark
 
 from .calibration.baseline import utc_now
@@ -164,52 +157,32 @@ class Session:
                 break
         width = frame.width if frame is not None and frame.width > 0 else self.cfg.width
         height = frame.height if frame is not None and frame.height > 0 else self.cfg.height
-        persons: tuple[PersonObservation, ...] = ()
+        poses: list[dict[str, CoreLandmark]] = []
         if frame is not None:
             if len(frame.poses) == 1:
-                pose_lms = {
-                    name: CoreLandmark(
-                        x=float(lm.x),
-                        y=float(lm.y),
-                        z=float(lm.z) if lm.z is not None else None,
-                        visibility=lm.visibility,
-                        presence=lm.presence,
-                        origin=getattr(lm, "origin", "detected"),
-                    )
-                    for name, lm in frame.poses[0].items()
-                }
-                persons = (
-                    PersonObservation(
-                        landmarks=pose_lms,
-                        pose_origin="detected",
-                        identity=IdentityRecord(
-                            status="legacy_unknown", method="legacy_unverified"
-                        ),
-                    ),
-                )
+                poses = [
+                    {
+                        name: CoreLandmark(
+                            x=float(lm.x),
+                            y=float(lm.y),
+                            z=float(lm.z) if lm.z is not None else None,
+                            visibility=lm.visibility,
+                            presence=lm.presence,
+                            origin=getattr(lm, "origin", "detected"),
+                        )
+                        for name, lm in frame.poses[0].items()
+                    }
+                ]
         elif any_valid:
-            persons = (
-                PersonObservation(
-                    landmarks={"nose": CoreLandmark(0.5, 0.5, 0.0, 1.0, 1.0, origin="detected")},
-                    pose_origin="detected",
-                    identity=IdentityRecord(status="legacy_unknown", method="legacy_unverified"),
-                ),
-            )
+            poses = [
+                {"nose": CoreLandmark(0.5, 0.5, 0.0, 1.0, 1.0, origin="detected")}
+            ]
 
-        envelope = ObservationEnvelope(
-            session_id=self.id,
-            timestamp_ms=seconds_to_timestamp_ms(observation.timestamp),
-            source=ObservationSource(
-                provider="community-session",
-                model_version="1.0",
-                landmark_schema="compat_19",
-                width=width,
-                height=height,
-            ),
-            persons=persons,
-        )
-        res = self.analysis_session.process_observation(
-            envelope,
+        res = self.analysis_session.process_continuous_observation(
+            observation.timestamp,
+            width,
+            height,
+            poses,
             params={
                 "community_observation": observation,
                 "community_quality": effective_qualities,

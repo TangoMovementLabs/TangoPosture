@@ -6,12 +6,14 @@ import math
 from collections import deque
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import replace
+from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Literal, cast
 
 from movement_core import (
     BUILTIN_METRIC_IDS,
     AnalysisSession,
     FrameAnalysisResult,
+    IdentityRecord,
     MetricDefinition,
     MetricEvaluationContext,
     MetricExecutionConfig,
@@ -23,11 +25,14 @@ from movement_core import (
     QualityResult,
     TemporalConfig,
     TemporalEvent,
+    TemporalSample,
     TemporalThreshold,
+    TrackAnalysisResult,
     TrackAnchor,
     TrackingConfig,
     apply_metric_plugins,
     create_default_registry,
+    infer_pose_origin,
     ingest_observation,
 )
 from movement_core.pose.protocols import PoseProvider
@@ -306,7 +311,7 @@ def _register_community_observation_fallbacks(registry: MetricRegistry, cfg: Con
 
 
 class TangoAnalysisSession(AnalysisSession):
-    """Thin Community AnalysisSession preserving configured default ``side`` and pause resets."""
+    """Thin Community AnalysisSession preserving default ``side``, pause resets, and continuous ts."""
 
     def __init__(
         self,
@@ -318,11 +323,7 @@ class TangoAnalysisSession(AnalysisSession):
     ) -> None:
         super().__init__(config, registry=registry, provider=provider)
         self._default_side: Literal["left", "right"] = default_side
-        max_events = max(
-            (t_cfg.max_events for t_cfg in config.temporal_configs.values()),
-            default=100_000,
-        )
-        self._prior_events: deque[TemporalEvent] = deque(maxlen=max_events)
+        self._prior_events: list[tuple[tuple[str, str, str | int], TemporalEvent]] = []
         self._prior_history: deque[FrameAnalysisResult] = deque(maxlen=config.max_history)
         self._min_next_timestamp: float | None = None
 
@@ -332,23 +333,65 @@ class TangoAnalysisSession(AnalysisSession):
         combined = (*self._prior_history, *super().history)
         return combined[-self.config.max_history :]
 
+    def _current_keyed_events(self) -> list[tuple[tuple[str, str, str | int], TemporalEvent]]:
+        items: list[tuple[tuple[str, str, str | int], TemporalEvent]] = list(self._archived_events)
+        for eval_key, eval_map in self._evaluators.items():
+            for evaluator in eval_map.values():
+                for ev in evaluator.events:
+                    items.append((eval_key, ev))
+        return items
+
+    def _bounded_keyed_events(
+        self, items: list[tuple[tuple[str, str, str | int], TemporalEvent]]
+    ) -> list[tuple[tuple[str, str, str | int], TemporalEvent]]:
+        counts: dict[tuple[tuple[str, str, str | int], str], int] = {}
+        kept_rev: list[tuple[tuple[str, str, str | int], TemporalEvent]] = []
+        total_cap = max(
+            self.config.max_history * 4,
+            1000,
+            *(t_cfg.max_events for t_cfg in self.config.temporal_configs.values()),
+        )
+        for eval_key, ev in reversed(items):
+            cap = self.config.temporal_configs.get(ev.metric_id, TemporalConfig()).max_events
+            bucket = (eval_key, ev.metric_id)
+            seen = counts.get(bucket, 0)
+            if seen < cap:
+                counts[bucket] = seen + 1
+                kept_rev.append((eval_key, ev))
+                if len(kept_rev) >= total_cap:
+                    break
+        kept_rev.reverse()
+        return kept_rev
+
     def events(
         self,
         track_id: str | None = None,
         *,
         track_namespace: str | None = None,
     ) -> tuple[TemporalEvent, ...]:
-        """Return completed and active events across paused and active segments."""
-        if track_id is None and track_namespace is None:
-            return (*self._prior_events, *super().events())
-        return super().events(track_id=track_id, track_namespace=track_namespace)
+        """Return bounded completed and active events across paused and active segments."""
+        combined = self._bounded_keyed_events(
+            [*self._prior_events, *self._current_keyed_events()]
+        )
+        out: list[TemporalEvent] = []
+        for (kind, ns, key_val), ev in combined:
+            if track_id is not None and (kind not in ("ext", "tracker") or key_val != track_id):
+                continue
+            if track_namespace is not None and ns != track_namespace:
+                continue
+            out.append(ev)
+        return tuple(out)
 
     def pause(self, reason: str = "paused") -> None:
         """Close open temporal events as paused, retain bounded history, and reset filter state."""
         if self.closed:
             return
-        pre_events = super().events()
-        open_indices = {idx for idx, ev in enumerate(pre_events) if ev.end_reason is None}
+        open_keys = {
+            (eval_key, ev.metric_id, ev.start_timestamp, ev.confirmed_timestamp)
+            for eval_key, eval_map in self._evaluators.items()
+            for ev_obj in eval_map.values()
+            if (ev := ev_obj.active_event) is not None
+        }
         prior_hist = list(super().history)
         prev_ts = self._last_timestamp
         if prev_ts is not None and (
@@ -360,12 +403,19 @@ class TangoAnalysisSession(AnalysisSession):
         self._provider = None
         try:
             super().close()
-            post_events = super().events()
-            for idx, ev in enumerate(post_events):
-                if idx in open_indices:
-                    self._prior_events.append(replace(ev, end_reason=reason))
+            closed_items: list[tuple[tuple[str, str, str | int], TemporalEvent]] = []
+            for eval_key, ev in self._current_keyed_events():
+                if (
+                    (eval_key, ev.metric_id, ev.start_timestamp, ev.confirmed_timestamp)
+                    in open_keys
+                    and ev.end_reason == "session_ended"
+                ):
+                    closed_items.append((eval_key, replace(ev, end_reason=reason)))
                 else:
-                    self._prior_events.append(ev)
+                    closed_items.append((eval_key, ev))
+            self._prior_events = self._bounded_keyed_events(
+                [*self._prior_events, *closed_items]
+            )
             self._prior_history.extend(prior_hist)
         finally:
             super().__init__(
@@ -386,6 +436,119 @@ class TangoAnalysisSession(AnalysisSession):
         if params is not None:
             merged.update(params)
         return merged
+
+    def process_continuous_observation(
+        self,
+        timestamp: float,
+        width: int,
+        height: int,
+        poses: Sequence[Mapping[str, Landmark]],
+        *,
+        params: Mapping[str, Any] | None = None,
+    ) -> FrameAnalysisResult:
+        """Process one continuous-float timestamped observation without ms quantization."""
+        if self._closed:
+            raise RuntimeError("AnalysisSession is closed")
+        if isinstance(timestamp, bool) or not isinstance(timestamp, int | float):
+            raise TypeError("timestamp must be a finite float")
+        ts = float(timestamp)
+        if not math.isfinite(ts):
+            raise ValueError("Observation timestamps must be finite and strictly increasing")
+        if isinstance(width, bool) or not isinstance(width, int) or width < 1:
+            raise ValueError("width must be an int >= 1")
+        if isinstance(height, bool) or not isinstance(height, int) or height < 1:
+            raise ValueError("height must be an int >= 1")
+        if self._cancelled:
+            return FrameAnalysisResult(
+                session_id=self.config.session_id,
+                frame_index=self._frame_index,
+                timestamp=ts,
+                width=width,
+                height=height,
+                tracks=(),
+                lost_track_ids=(),
+                cancelled=True,
+                error="cancelled",
+            )
+        if (self._last_timestamp is not None and ts <= self._last_timestamp) or (
+            self._min_next_timestamp is not None and ts <= self._min_next_timestamp
+        ):
+            raise ValueError("Observation timestamps must be finite and strictly increasing")
+
+        merged_params = self._merge_params(params)
+        items: list[tuple[tuple[str, str, str | int], Mapping[str, Landmark]]] = [
+            (("slot", "", idx), pose) for idx, pose in enumerate(poses)
+        ]
+        observed_keys: set[tuple[str, str, str | int]] = {eval_key for eval_key, _ in items}
+        for eval_key, eval_map in list(self._evaluators.items()):
+            if eval_key not in observed_keys:
+                for evaluator in eval_map.values():
+                    evaluator.update(ts, None)
+
+        mcfg = self.config.metric_config
+        track_results: list[TrackAnalysisResult] = []
+        for eval_key, pose in items:
+            pose_origin = infer_pose_origin(pose)
+            display_only = pose_origin == "display_interpolated"
+            metric_res = self._registry.execute(
+                self._plan,
+                pose,
+                width,
+                height,
+                facing=mcfg.facing,
+                confidence=mcfg.confidence,
+                pose_origin=None,
+                coordinate_system="image_normalized",
+                params=merged_params,
+                include_intermediates=mcfg.include_intermediates,
+                allow_propagated=mcfg.allow_propagated,
+            )
+            eval_map = self._ensure_evaluators(eval_key)
+            temporal_out: dict[str, TemporalSample] = {}
+            for mid, evaluator in eval_map.items():
+                metric_val = metric_res.results.get(mid)
+                val = metric_val.value if metric_val is not None else None
+                raw_val: float | None = (
+                    float(val)
+                    if (
+                        not display_only
+                        and metric_val is not None
+                        and metric_val.quality.valid
+                        and isinstance(val, int | float)
+                        and not isinstance(val, bool)
+                    )
+                    else None
+                )
+                temporal_out[mid] = evaluator.update(ts, raw_val)
+            track_results.append(
+                TrackAnalysisResult(
+                    track_id=None,
+                    slot=None,
+                    identity=IdentityRecord(
+                        status="legacy_unknown", method="legacy_unverified"
+                    ),
+                    pose_origin=pose_origin,
+                    metrics=metric_res,
+                    temporal=MappingProxyType(temporal_out),
+                    display_only=display_only,
+                )
+            )
+
+        self._last_timestamp = ts
+        frame_result = FrameAnalysisResult(
+            session_id=self.config.session_id,
+            frame_index=self._frame_index,
+            timestamp=ts,
+            width=width,
+            height=height,
+            tracks=tuple(track_results),
+            lost_track_ids=(),
+            cancelled=False,
+            error=None,
+        )
+        self._frame_index += 1
+        self._history.append(frame_result)
+        return frame_result
 
     def process_observation(
         self,

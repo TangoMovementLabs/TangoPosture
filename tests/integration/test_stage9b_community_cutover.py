@@ -21,7 +21,10 @@ from movement_core import (
     ObservationEnvelope,
     ObservationSource,
     PersonObservation,
+    PipelineConfig,
     ProviderCapabilities,
+    TemporalConfig,
+    TemporalThreshold,
     create_default_registry,
     seconds_to_timestamp_ms,
 )
@@ -693,3 +696,120 @@ def test_session_pause_resets_unified_hysteresis_and_preserves_completed_events(
     owned_sess.process_frame(rgb, 0.5)
     owned_sess.close()
     assert owned_provider.closed is True
+
+
+def test_pause_preserves_tracked_event_filters_and_enforces_global_cap() -> None:
+    # F-09 part 1: Tracked events remain queryable by track_id and track_namespace across pause.
+    cfg = Config(smoothing=0.01, entry_duration=0.4, clear_duration=0.2, max_gap=0.5)
+    reg = create_tango_registry(cfg)
+    sess = create_tango_analysis_session(cfg, requested_metrics=("head_forward",), tracking_enabled=False)
+
+    def _tracked_env(ts: float, fwd: float) -> ObservationEnvelope:
+        pose = _full_pose(fwd)
+        core_pose = {
+            k: CoreLandmark(x=v.x, y=v.y, z=v.z, visibility=v.visibility, presence=v.presence, origin="detected")
+            for k, v in pose.items()
+        }
+        return ObservationEnvelope(
+            session_id="tracked-pause",
+            timestamp_ms=seconds_to_timestamp_ms(ts),
+            source=ObservationSource(
+                provider="synthetic",
+                model_version="1.0",
+                landmark_schema="compat_19",
+                width=640,
+                height=480,
+            ),
+            persons=(
+                PersonObservation(
+                    landmarks=core_pose,
+                    track_id="t001",
+                    pose_origin="detected",
+                    identity=IdentityRecord(
+                        status="confirmed",
+                        track_namespace="tango-parity",
+                        method="tracker_match",
+                    ),
+                ),
+            ),
+        )
+
+    sess.process_observation(_tracked_env(0.0, 0.28))
+    sess.process_observation(_tracked_env(0.5, 0.28))
+    assert len(sess.events()) == 1
+    assert len(sess.events(track_id="t001")) == 1
+    assert len(sess.events(track_namespace="tango-parity")) == 1
+
+    sess.pause("paused")
+    after_all = sess.events()
+    after_tid = sess.events(track_id="t001")
+    after_ns = sess.events(track_namespace="tango-parity")
+    assert len(after_all) == 1
+    assert after_all == after_tid == after_ns
+    assert after_all[0].end_reason == "paused"
+
+    # F-09 part 2: Cross-segment max_events=1 and max_history=2 hold both during & after segment 1.
+    capped_cfg = PipelineConfig(
+        session_id="capped-pause",
+        metric_config=MetricExecutionConfig(requested_metrics=("head_forward",), confidence=cfg.confidence),
+        tracking_config=None,
+        temporal_configs={
+            "head_forward": TemporalConfig(
+                smoothing_seconds=0.01,
+                max_gap_seconds=0.5,
+                entry_duration_seconds=0.4,
+                clear_duration_seconds=0.2,
+                max_events=1,
+            )
+        },
+        temporal_thresholds={"head_forward": TemporalThreshold(entry=cfg.head_forward.entry, clear=cfg.head_forward.clear)},
+        temporal_baselines={"head_forward": 0.0},
+        max_history=2,
+    )
+    capped = TangoAnalysisSession(capped_cfg, registry=reg)
+    capped.process_observation(_to_envelope(0.0, _full_pose(0.28)))
+    capped.process_observation(_to_envelope(0.5, _full_pose(0.28)))
+    capped.pause("paused")
+    capped.process_observation(_to_envelope(1.0, _full_pose(0.28)))
+    capped.process_observation(_to_envelope(1.5, _full_pose(0.28)))
+
+    mid_evs = capped.events()
+    assert len(mid_evs) == 1
+    assert mid_evs[0].start_timestamp == pytest.approx(1.0)
+    assert len(capped.history) == 2
+
+    capped.pause("paused")
+    assert len(capped.events()) == 1
+    assert capped.events()[0].start_timestamp == pytest.approx(1.0)
+    assert len(capped.history) == 2
+
+
+def test_session_preserves_submillisecond_continuous_timestamps(tmp_path: Path) -> None:
+    # F-10: Distinct increasing sub-millisecond timestamps must not collide or abort scoring.
+    cfg = Config(smoothing=0.25, entry_duration=0.4, clear_duration=0.2, max_gap=0.5)
+    cal_samples = [measure(FrameObservation(i * 0.1, 640, 480, [_full_pose(0.0)]), cfg) for i in range(121)]
+    cal = calibrate(cal_samples, 0.0, cfg, profile(cfg, 640, 480, "offline"), MANIFEST["sha256"], "Sub-ms ref")
+
+    with closing(Storage(tmp_path)) as storage:
+        session = Session(cal, cfg, storage, 0.0, "offline", {"tango_posture": "0.5.4"})
+        legacy_eval = Evaluator("head_forward", cal.baseline["head_forward"], cfg)
+        for ts in (1.0001, 1.0004):
+            f = FrameObservation(ts, 640, 480, [_full_pose(0.28)])
+            obs = measure(f, cfg)
+            rows = session.observe_frame(f, obs)
+            row = next(r for r in rows if r["metric"] == "head_forward")
+            expected = legacy_eval.update(ts, obs.values["head_forward"])
+            assert row["state"] == "PENDING"
+            assert row["smoothed"] == pytest.approx(expected["smoothed"], rel=1e-12, abs=1e-12)
+            assert row["delta"] == pytest.approx(expected["delta"], rel=1e-12, abs=1e-12)
+
+        session.pause(1.0005)
+        session.resume(1.0006)
+        with pytest.raises(ValueError, match="strictly increasing"):
+            f_bad = FrameObservation(1.0004, 640, 480, [_full_pose(0.28)])
+            session.update(measure(f_bad, cfg))
+
+        f_after = FrameObservation(1.0007, 640, 480, [_full_pose(0.28)])
+        rows_after = session.update(measure(f_after, cfg))
+        assert next(r for r in rows_after if r["metric"] == "head_forward")["state"] == "PENDING"
+        session.finish(1.0008)
