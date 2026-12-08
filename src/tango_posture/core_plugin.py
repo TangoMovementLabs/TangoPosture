@@ -323,7 +323,8 @@ class TangoAnalysisSession(AnalysisSession):
     ) -> None:
         super().__init__(config, registry=registry, provider=provider)
         self._default_side: Literal["left", "right"] = default_side
-        self._prior_events: list[tuple[tuple[str, str, str | int], TemporalEvent]] = []
+        self._segment_index: int = 0
+        self._prior_events: list[tuple[int, tuple[str, str, str | int], TemporalEvent]] = []
         self._prior_history: deque[FrameAnalysisResult] = deque(maxlen=config.max_history)
         self._min_next_timestamp: float | None = None
 
@@ -333,31 +334,34 @@ class TangoAnalysisSession(AnalysisSession):
         combined = (*self._prior_history, *super().history)
         return combined[-self.config.max_history :]
 
-    def _current_keyed_events(self) -> list[tuple[tuple[str, str, str | int], TemporalEvent]]:
-        items: list[tuple[tuple[str, str, str | int], TemporalEvent]] = list(self._archived_events)
+    def _current_keyed_events(self) -> list[tuple[int, tuple[str, str, str | int], TemporalEvent]]:
+        items: list[tuple[int, tuple[str, str, str | int], TemporalEvent]] = [
+            (self._segment_index, eval_key, ev) for eval_key, ev in self._archived_events
+        ]
         for eval_key, eval_map in self._evaluators.items():
             for evaluator in eval_map.values():
                 for ev in evaluator.events:
-                    items.append((eval_key, ev))
+                    items.append((self._segment_index, eval_key, ev))
         return items
 
     def _bounded_keyed_events(
-        self, items: list[tuple[tuple[str, str, str | int], TemporalEvent]]
-    ) -> list[tuple[tuple[str, str, str | int], TemporalEvent]]:
-        counts: dict[tuple[tuple[str, str, str | int], str], int] = {}
-        kept_rev: list[tuple[tuple[str, str, str | int], TemporalEvent]] = []
+        self, items: list[tuple[int, tuple[str, str, str | int], TemporalEvent]]
+    ) -> list[tuple[int, tuple[str, str, str | int], TemporalEvent]]:
+        counts: dict[tuple[int, tuple[str, str, str | int], str], int] = {}
+        kept_rev: list[tuple[int, tuple[str, str, str | int], TemporalEvent]] = []
         total_cap = max(
             self.config.max_history * 4,
             1000,
             *(t_cfg.max_events for t_cfg in self.config.temporal_configs.values()),
         )
-        for eval_key, ev in reversed(items):
+        for seg_id, eval_key, ev in reversed(items):
             cap = self.config.temporal_configs.get(ev.metric_id, TemporalConfig()).max_events
-            bucket = (eval_key, ev.metric_id)
+            bucket_seg = seg_id if eval_key[0] == "tracker" else -1
+            bucket = (bucket_seg, eval_key, ev.metric_id)
             seen = counts.get(bucket, 0)
             if seen < cap:
                 counts[bucket] = seen + 1
-                kept_rev.append((eval_key, ev))
+                kept_rev.append((seg_id, eval_key, ev))
                 if len(kept_rev) >= total_cap:
                     break
         kept_rev.reverse()
@@ -374,7 +378,7 @@ class TangoAnalysisSession(AnalysisSession):
             [*self._prior_events, *self._current_keyed_events()]
         )
         out: list[TemporalEvent] = []
-        for (kind, ns, key_val), ev in combined:
+        for _seg_id, (kind, ns, key_val), ev in combined:
             if track_id is not None and (kind not in ("ext", "tracker") or key_val != track_id):
                 continue
             if track_namespace is not None and ns != track_namespace:
@@ -403,20 +407,21 @@ class TangoAnalysisSession(AnalysisSession):
         self._provider = None
         try:
             super().close()
-            closed_items: list[tuple[tuple[str, str, str | int], TemporalEvent]] = []
-            for eval_key, ev in self._current_keyed_events():
+            closed_items: list[tuple[int, tuple[str, str, str | int], TemporalEvent]] = []
+            for seg_id, eval_key, ev in self._current_keyed_events():
                 if (
                     (eval_key, ev.metric_id, ev.start_timestamp, ev.confirmed_timestamp)
                     in open_keys
                     and ev.end_reason == "session_ended"
                 ):
-                    closed_items.append((eval_key, replace(ev, end_reason=reason)))
+                    closed_items.append((seg_id, eval_key, replace(ev, end_reason=reason)))
                 else:
-                    closed_items.append((eval_key, ev))
+                    closed_items.append((seg_id, eval_key, ev))
             self._prior_events = self._bounded_keyed_events(
                 [*self._prior_events, *closed_items]
             )
             self._prior_history.extend(prior_hist)
+            self._segment_index += 1
         finally:
             super().__init__(
                 self.config,
@@ -426,6 +431,7 @@ class TangoAnalysisSession(AnalysisSession):
             )
 
     def reset(self) -> None:
+        self._segment_index = 0
         self._prior_events.clear()
         self._prior_history.clear()
         self._min_next_timestamp = None

@@ -25,6 +25,7 @@ from movement_core import (
     ProviderCapabilities,
     TemporalConfig,
     TemporalThreshold,
+    TrackingConfig,
     create_default_registry,
     seconds_to_timestamp_ms,
 )
@@ -782,6 +783,74 @@ def test_pause_preserves_tracked_event_filters_and_enforces_global_cap() -> None
     assert len(capped.events()) == 1
     assert capped.events()[0].start_timestamp == pytest.approx(1.0)
     assert len(capped.history) == 2
+
+    # F-09 part 3: Tracker-generated allocations across pause keep distinct event buckets
+    # even when SessionTracker restarts at t001 and max_events=1.
+    tracker_cfg = PipelineConfig(
+        session_id="pause-probe",
+        metric_config=MetricExecutionConfig(requested_metrics=("head_forward",), confidence=cfg.confidence),
+        tracking_config=TrackingConfig(),
+        temporal_configs={
+            "head_forward": TemporalConfig(
+                smoothing_seconds=0.01,
+                max_gap_seconds=0.5,
+                entry_duration_seconds=0.4,
+                clear_duration_seconds=0.2,
+                max_events=1,
+            )
+        },
+        temporal_thresholds={"head_forward": TemporalThreshold(entry=cfg.head_forward.entry, clear=cfg.head_forward.clear)},
+        temporal_baselines={"head_forward": 0.0},
+    )
+    tracked_sess = TangoAnalysisSession(tracker_cfg, registry=reg)
+
+    def _unlabelled_env(ts: float, fwd: float, shift_x: float = 0.0) -> ObservationEnvelope:
+        pose = {
+            k: Landmark(v.x + shift_x, v.y, v.visibility, v.presence)
+            for k, v in _full_pose(fwd).items()
+        }
+        core_pose = {
+            k: CoreLandmark(x=v.x, y=v.y, z=v.z, visibility=v.visibility, presence=v.presence, origin="detected")
+            for k, v in pose.items()
+        }
+        return ObservationEnvelope(
+            session_id="pause-probe",
+            timestamp_ms=seconds_to_timestamp_ms(ts),
+            source=ObservationSource(
+                provider="synthetic",
+                model_version="1.0",
+                landmark_schema="compat_19",
+                width=640,
+                height=480,
+            ),
+            persons=(
+                PersonObservation(
+                    landmarks=core_pose,
+                    pose_origin="detected",
+                    identity=IdentityRecord(status="legacy_unknown", method="legacy_unverified"),
+                ),
+            ),
+        )
+
+    for ts in (0.0, 0.5, 1.0):
+        tracked_sess.process_observation(_unlabelled_env(ts, 0.28, shift_x=0.0))
+    first_seg = tracked_sess.events(track_id="t001", track_namespace="pause-probe")
+    assert [(e.start_timestamp, e.end_reason) for e in first_seg] == [(0.0, None)]
+
+    tracked_sess.pause("paused")
+    for ts in (2.0, 2.5, 3.0):
+        tracked_sess.process_observation(_unlabelled_env(ts, 0.28, shift_x=0.15))
+    both_segs = tracked_sess.events(track_id="t001", track_namespace="pause-probe")
+    assert [(e.start_timestamp, e.end_reason) for e in both_segs] == [
+        (0.0, "paused"),
+        (2.0, None),
+    ]
+    tracked_sess.pause("paused")
+    archived_both = tracked_sess.events(track_id="t001", track_namespace="pause-probe")
+    assert [(e.start_timestamp, e.end_reason) for e in archived_both] == [
+        (0.0, "paused"),
+        (2.0, "paused"),
+    ]
 
 
 def test_session_preserves_submillisecond_continuous_timestamps(tmp_path: Path) -> None:
