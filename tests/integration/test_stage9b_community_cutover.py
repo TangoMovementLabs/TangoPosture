@@ -674,3 +674,22 @@ def test_session_pause_resets_unified_hysteresis_and_preserves_completed_events(
         assert all_hf_events[1].start_timestamp == pytest.approx(0.6)
         assert all_hf_events[1].confirmed_timestamp == pytest.approx(1.0)
         assert all_hf_events[1].end_reason == "session_ended"
+
+    # Pause on an owned-provider TangoAnalysisSession preserves provider & monotonic timestamps.
+    owned_provider = _SyntheticPoseProvider({0.0: _full_pose(0.28), 0.5: _full_pose(0.28)})
+    rgb = np.zeros((480, 640, 3), dtype=np.uint8)
+    owned_sess = create_tango_analysis_session(
+        cfg,
+        provider=owned_provider,
+        calibration=cal,
+        owns_provider=True,
+        tracking_enabled=False,
+    )
+    owned_sess.process_frame(rgb, 0.0)
+    owned_sess.pause("paused")
+    assert owned_provider.closed is False
+    with pytest.raises(ValueError, match="strictly increasing"):
+        owned_sess.process_frame(rgb, 0.0)
+    owned_sess.process_frame(rgb, 0.5)
+    owned_sess.close()
+    assert owned_provider.closed is True

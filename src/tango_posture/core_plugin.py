@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from collections import deque
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any, Literal, cast
@@ -27,6 +28,7 @@ from movement_core import (
     TrackingConfig,
     apply_metric_plugins,
     create_default_registry,
+    ingest_observation,
 )
 from movement_core.pose.protocols import PoseProvider
 
@@ -316,13 +318,19 @@ class TangoAnalysisSession(AnalysisSession):
     ) -> None:
         super().__init__(config, registry=registry, provider=provider)
         self._default_side: Literal["left", "right"] = default_side
-        self._prior_events: list[TemporalEvent] = []
-        self._prior_history: list[FrameAnalysisResult] = []
+        max_events = max(
+            (t_cfg.max_events for t_cfg in config.temporal_configs.values()),
+            default=100_000,
+        )
+        self._prior_events: deque[TemporalEvent] = deque(maxlen=max_events)
+        self._prior_history: deque[FrameAnalysisResult] = deque(maxlen=config.max_history)
+        self._min_next_timestamp: float | None = None
 
     @property
     def history(self) -> tuple[FrameAnalysisResult, ...]:
-        """Return all frames recorded across active and paused segments."""
-        return (*self._prior_history, *super().history)
+        """Return bounded frames recorded across active and paused segments."""
+        combined = (*self._prior_history, *super().history)
+        return combined[-self.config.max_history :]
 
     def events(
         self,
@@ -336,29 +344,41 @@ class TangoAnalysisSession(AnalysisSession):
         return super().events(track_id=track_id, track_namespace=track_namespace)
 
     def pause(self, reason: str = "paused") -> None:
-        """Close open temporal events as paused, retain history, and reset filter state."""
+        """Close open temporal events as paused, retain bounded history, and reset filter state."""
         if self.closed:
             return
         pre_events = super().events()
         open_indices = {idx for idx, ev in enumerate(pre_events) if ev.end_reason is None}
         prior_hist = list(super().history)
-        super().close()
-        post_events = super().events()
-        for idx, ev in enumerate(post_events):
-            if idx in open_indices:
-                self._prior_events.append(replace(ev, end_reason=reason))
-            else:
-                self._prior_events.append(ev)
-        self._prior_history.extend(prior_hist)
-        super().__init__(
-            self.config,
-            registry=self.registry,
-            provider=self._provider,
-        )
+        prev_ts = self._last_timestamp
+        if prev_ts is not None and (
+            self._min_next_timestamp is None or prev_ts > self._min_next_timestamp
+        ):
+            self._min_next_timestamp = prev_ts
+
+        saved_provider = self._provider
+        self._provider = None
+        try:
+            super().close()
+            post_events = super().events()
+            for idx, ev in enumerate(post_events):
+                if idx in open_indices:
+                    self._prior_events.append(replace(ev, end_reason=reason))
+                else:
+                    self._prior_events.append(ev)
+            self._prior_history.extend(prior_hist)
+        finally:
+            super().__init__(
+                self.config,
+                registry=self.registry,
+                provider=saved_provider,
+                anchors=self._initial_anchors,
+            )
 
     def reset(self) -> None:
         self._prior_events.clear()
         self._prior_history.clear()
+        self._min_next_timestamp = None
         super().reset()
 
     def _merge_params(self, params: Mapping[str, Any] | None) -> dict[str, Any]:
@@ -374,6 +394,14 @@ class TangoAnalysisSession(AnalysisSession):
         anchors: Iterable[TrackAnchor] = (),
         params: Mapping[str, Any] | None = None,
     ) -> FrameAnalysisResult:
+        if (
+            not self.closed
+            and not self.cancelled
+            and self._min_next_timestamp is not None
+        ):
+            ts = ingest_observation(observation, session_id=self.config.session_id).timestamp_seconds
+            if ts <= self._min_next_timestamp:
+                raise ValueError("Observation timestamps must be finite and strictly increasing")
         return super().process_observation(
             observation,
             anchors=anchors,
