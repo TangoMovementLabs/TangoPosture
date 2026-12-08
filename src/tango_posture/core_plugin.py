@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import math
 from collections.abc import Iterable, Iterator, Mapping, Sequence
-from typing import Any, Literal, cast
+from dataclasses import replace
+from typing import TYPE_CHECKING, Any, Literal, cast
 
 from movement_core import (
     BUILTIN_METRIC_IDS,
@@ -20,6 +21,7 @@ from movement_core import (
     PipelineConfig,
     QualityResult,
     TemporalConfig,
+    TemporalEvent,
     TemporalThreshold,
     TrackAnchor,
     TrackingConfig,
@@ -41,6 +43,9 @@ from .geometry import (
 )
 from .quality import reliable
 
+if TYPE_CHECKING:
+    from .domain import MetricObservation
+
 TANGO_PLUGIN_ID = "tango_posture.metrics"
 TANGO_PLUGIN_METRICS: tuple[str, ...] = (
     "tango_head_pitch",
@@ -59,11 +64,19 @@ RANGE_TO_CORE_METRIC: dict[str, str] = {
     "knee_flexion": "tango_knee_flexion",
     "torso_axis_tilt": "tango_torso_axis_tilt",
 }
+CORE_TO_COMMUNITY_METRIC: dict[str, str] = {
+    core_id: comm_id for comm_id, core_id in RANGE_TO_CORE_METRIC.items()
+}
 
 
 def core_metric_id(community_metric: str) -> str:
     """Map a Community range/metric name onto its MovementCore or Tango plugin metric ID."""
     return RANGE_TO_CORE_METRIC.get(community_metric, community_metric)
+
+
+def community_metric_id(core_metric: str) -> str:
+    """Map a MovementCore or Tango plugin metric ID back to its Community metric name."""
+    return CORE_TO_COMMUNITY_METRIC.get(core_metric, core_metric)
 
 
 def _extract_reliable_pose(ctx: MetricEvaluationContext) -> dict[str, Landmark]:
@@ -99,6 +112,36 @@ def _make_valid(defn: MetricDefinition, ctx: MetricEvaluationContext, value: flo
         landmark_set_used=ctx.selected_landmark_set,
         pose_origin=ctx.pose_origin,
     )
+
+
+def _override_from_observation(
+    defn: MetricDefinition,
+    ctx: MetricEvaluationContext,
+    comm_name: str,
+) -> MetricValue | None:
+    """Return Community pre-qualified value/quality when explicitly provided by Session."""
+    obs: MetricObservation | None = ctx.params.get("community_observation")
+    if obs is None:
+        return None
+    override_quality = ctx.params.get("community_quality")
+    q = (
+        override_quality.get(comm_name)
+        if isinstance(override_quality, Mapping)
+        else obs.quality.get(comm_name)
+    )
+    if q is None:
+        q = obs.quality.get(comm_name)
+    val = obs.values.get(comm_name)
+    if (
+        q is None
+        or not q.valid
+        or val is None
+        or isinstance(val, bool)
+        or not math.isfinite(float(val))
+    ):
+        reason = q.reason if q is not None and q.reason else "Required landmarks unavailable"
+        return _make_unavailable(defn, ctx, reason)
+    return _make_valid(defn, ctx, float(val))
 
 
 class TangoPostureMetricPlugin:
@@ -159,6 +202,8 @@ class TangoPostureMetricPlugin:
         )
 
         def _compute_head_pitch(ctx: MetricEvaluationContext, _deps: object) -> MetricValue:
+            if (ov := _override_from_observation(head_pitch_def, ctx, "head_pitch")) is not None:
+                return ov
             pose = _extract_reliable_pose(ctx)
             res = head_horizontal_alignment(pose, ctx.width, ctx.height)
             if res is None or not isinstance(res[0], (int, float)) or not math.isfinite(res[0]):
@@ -166,6 +211,12 @@ class TangoPostureMetricPlugin:
             return _make_valid(head_pitch_def, ctx, float(res[0]))
 
         def _compute_shoulder_clearance(ctx: MetricEvaluationContext, _deps: object) -> MetricValue:
+            if (
+                ov := _override_from_observation(
+                    shoulder_clearance_def, ctx, "shoulder_clearance"
+                )
+            ) is not None:
+                return ov
             pose = _extract_reliable_pose(ctx)
             res = shoulder_tension_alignment(pose, ctx.width, ctx.height, **shoulder_kwargs)
             if res is None or not isinstance(res[1], (int, float)) or not math.isfinite(res[1]):
@@ -175,6 +226,8 @@ class TangoPostureMetricPlugin:
             return _make_valid(shoulder_clearance_def, ctx, float(res[1]))
 
         def _compute_hip_offset(ctx: MetricEvaluationContext, _deps: object) -> MetricValue:
+            if (ov := _override_from_observation(hip_offset_def, ctx, "hip_offset")) is not None:
+                return ov
             pose = _extract_reliable_pose(ctx)
             side = ctx.params.get("side", default_side)
             res = axis_curve_alignment(pose, ctx.width, ctx.height, ctx.facing, side)
@@ -183,6 +236,10 @@ class TangoPostureMetricPlugin:
             return _make_valid(hip_offset_def, ctx, float(res[1]))
 
         def _compute_knee_flexion(ctx: MetricEvaluationContext, _deps: object) -> MetricValue:
+            if (
+                ov := _override_from_observation(knee_flexion_def, ctx, "knee_flexion")
+            ) is not None:
+                return ov
             pose = _extract_reliable_pose(ctx)
             side = ctx.params.get("side", default_side)
             res = knee_bend_alignment(pose, ctx.width, ctx.height, side, **knee_kwargs)
@@ -191,6 +248,10 @@ class TangoPostureMetricPlugin:
             return _make_valid(knee_flexion_def, ctx, float(res[0]))
 
         def _compute_torso_tilt(ctx: MetricEvaluationContext, _deps: object) -> MetricValue:
+            if (
+                ov := _override_from_observation(torso_tilt_def, ctx, "torso_axis_tilt")
+            ) is not None:
+                return ov
             pose = _extract_reliable_pose(ctx)
             res = torso_axis_alignment(pose, ctx.width, ctx.height, ctx.confidence)
             if res is None or not isinstance(res[0], (int, float)) or not math.isfinite(res[0]):
@@ -204,8 +265,46 @@ class TangoPostureMetricPlugin:
         registry.register(torso_tilt_def, _compute_torso_tilt)
 
 
+def _register_community_observation_fallbacks(registry: MetricRegistry, cfg: Config) -> None:
+    """Allow Session to feed pre-qualified Community MetricObservation values through Core."""
+    fallback_reg = create_default_registry()
+    units = {"head_forward": "torso_lengths", "head_inclination": "degrees", "trunk_inclination": "degrees"}
+    for mid, unit in units.items():
+        defn = MetricDefinition(
+            metric_id=mid,
+            version=METRIC_VERSION,
+            unit=unit,
+            description=f"Session-aware wrapper for {mid}.",
+            validity_policy=MetricValidityPolicy(confidence=cfg.confidence, allow_propagated=False),
+        )
+
+        def _make_compute(metric_name: str, metric_def: MetricDefinition) -> Any:
+            def _compute(ctx: MetricEvaluationContext, _deps: object) -> MetricValue:
+                if (ov := _override_from_observation(metric_def, ctx, metric_name)) is not None:
+                    return ov
+                res = fallback_reg.execute(
+                    MetricExecutionConfig(
+                        requested_metrics=(metric_name,),
+                        confidence=ctx.confidence,
+                        facing=ctx.facing,
+                    ),
+                    ctx.pose,
+                    ctx.width,
+                    ctx.height,
+                    pose_origin=ctx.pose_origin,
+                    world_pose=ctx.world_pose,
+                    coordinate_system=ctx.coordinate_system,
+                    params=ctx.params,
+                )
+                return res.results[metric_name]
+
+            return _compute
+
+        registry.register(defn, _make_compute(mid, defn), overwrite=True)
+
+
 class TangoAnalysisSession(AnalysisSession):
-    """Thin Community AnalysisSession preserving configured default ``side`` across calls."""
+    """Thin Community AnalysisSession preserving configured default ``side`` and pause resets."""
 
     def __init__(
         self,
@@ -217,6 +316,50 @@ class TangoAnalysisSession(AnalysisSession):
     ) -> None:
         super().__init__(config, registry=registry, provider=provider)
         self._default_side: Literal["left", "right"] = default_side
+        self._prior_events: list[TemporalEvent] = []
+        self._prior_history: list[FrameAnalysisResult] = []
+
+    @property
+    def history(self) -> tuple[FrameAnalysisResult, ...]:
+        """Return all frames recorded across active and paused segments."""
+        return (*self._prior_history, *super().history)
+
+    def events(
+        self,
+        track_id: str | None = None,
+        *,
+        track_namespace: str | None = None,
+    ) -> tuple[TemporalEvent, ...]:
+        """Return completed and active events across paused and active segments."""
+        if track_id is None and track_namespace is None:
+            return (*self._prior_events, *super().events())
+        return super().events(track_id=track_id, track_namespace=track_namespace)
+
+    def pause(self, reason: str = "paused") -> None:
+        """Close open temporal events as paused, retain history, and reset filter state."""
+        if self.closed:
+            return
+        pre_events = super().events()
+        open_indices = {idx for idx, ev in enumerate(pre_events) if ev.end_reason is None}
+        prior_hist = list(super().history)
+        super().close()
+        post_events = super().events()
+        for idx, ev in enumerate(post_events):
+            if idx in open_indices:
+                self._prior_events.append(replace(ev, end_reason=reason))
+            else:
+                self._prior_events.append(ev)
+        self._prior_history.extend(prior_hist)
+        super().__init__(
+            self.config,
+            registry=self.registry,
+            provider=self._provider,
+        )
+
+    def reset(self) -> None:
+        self._prior_events.clear()
+        self._prior_history.clear()
+        super().reset()
 
     def _merge_params(self, params: Mapping[str, Any] | None) -> dict[str, Any]:
         merged: dict[str, Any] = {"side": self._default_side}
@@ -253,11 +396,18 @@ class TangoAnalysisSession(AnalysisSession):
         )
 
 
-def create_tango_registry(cfg: Config | None = None) -> MetricRegistry:
+def create_tango_registry(
+    cfg: Config | None = None,
+    *,
+    allow_community_observation: bool = False,
+) -> MetricRegistry:
     """Build a fresh session-scoped MetricRegistry with built-ins + Tango plugin metrics."""
+    eff_cfg = cfg if cfg is not None else Config()
     registry = create_default_registry()
-    plugin: MetricPlugin = TangoPostureMetricPlugin(cfg)
+    plugin: MetricPlugin = TangoPostureMetricPlugin(eff_cfg)
     apply_metric_plugins(registry, [plugin])
+    if allow_community_observation:
+        _register_community_observation_fallbacks(registry, eff_cfg)
     return registry
 
 
@@ -272,6 +422,7 @@ def create_tango_analysis_session(
     tracking_enabled: bool = True,
     owns_provider: bool = False,
     max_history: int = 256,
+    allow_community_observation: bool = False,
 ) -> TangoAnalysisSession:
     """Create a local-only MovementCore AnalysisSession configured for Tango Posture.
 
@@ -350,7 +501,10 @@ def create_tango_analysis_session(
     )
     return TangoAnalysisSession(
         pipeline_cfg,
-        registry=create_tango_registry(eff_cfg),
+        registry=create_tango_registry(
+            eff_cfg,
+            allow_community_observation=allow_community_observation,
+        ),
         provider=provider,
         default_side=eff_side,
     )

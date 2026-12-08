@@ -612,13 +612,65 @@ def test_desktop_application_exercises_unified_session_with_overlays_and_storage
         assert app.session.analysis_session.closed is True
         assert len(app.session.analysis_session.history) >= 22
         assert app.session.last_analysis_result is not None
-        last_hf_sample = app.session.last_analysis_result.tracks[0].temporal["head_forward"]
-        final_hf_row = next(r for r in app.rows if r["metric"] == "head_forward")
-        assert last_hf_sample.smoothed == pytest.approx(final_hf_row["smoothed"], rel=1e-12, abs=1e-12)
-        assert last_hf_sample.delta == pytest.approx(final_hf_row["delta"], rel=1e-12, abs=1e-12)
-        assert last_hf_sample.state == final_hf_row["state"]
-        assert len(app.session.analysis_session.events()) >= 1
-        event_count = storage.db.execute("SELECT COUNT(*) FROM events").fetchone()[0]
+        for metric_id in METRICS:
+            sample = app.session.last_analysis_result.tracks[0].temporal[metric_id]
+            row = next(r for r in app.rows if r["metric"] == metric_id)
+            assert sample.smoothed == pytest.approx(row["smoothed"], rel=1e-12, abs=1e-12)
+            assert sample.delta == pytest.approx(row["delta"], rel=1e-12, abs=1e-12)
+            assert sample.state == row["state"]
+        core_events = app.session.analysis_session.events()
+        assert len(core_events) >= 1
+        db_events = storage.db.execute(
+            "SELECT metric, onset, detection, end, end_reason FROM events ORDER BY metric, onset"
+        ).fetchall()
+        assert sorted(
+            (r["metric"], r["onset"], r["detection"], r["end"], r["end_reason"]) for r in db_events
+        ) == sorted(
+            (e.metric_id, e.start_timestamp, e.confirmed_timestamp, e.end_timestamp, e.end_reason)
+            for e in core_events
+        )
         obs_count = storage.db.execute("SELECT COUNT(*) FROM observations").fetchone()[0]
         assert obs_count > 0
-        assert event_count >= 1
+
+
+def test_session_pause_resets_unified_hysteresis_and_preserves_completed_events(
+    tmp_path: Path,
+) -> None:
+    cfg = Config(entry_duration=0.4, clear_duration=0.2, max_gap=0.5)
+    cal_samples = [measure(FrameObservation(i * 0.1, 640, 480, [_full_pose(0.0)]), cfg) for i in range(121)]
+    cal = calibrate(cal_samples, 0.0, cfg, profile(cfg, 640, 480, "offline"), MANIFEST["sha256"], "Pause ref")
+
+    with closing(Storage(tmp_path)) as storage:
+        session = Session(cal, cfg, storage, 0.0, "offline", {"tango_posture": "0.5.4"})
+        for idx in range(6):
+            ts = round(idx * 0.1, 2)
+            f = FrameObservation(ts, 640, 480, [_full_pose(0.28)])
+            session.observe_frame(f, measure(f, cfg))
+        session.pause(0.51)
+
+        paused_events = [e for e in session.analysis_session.events() if e.metric_id == "head_forward"]
+        assert len(paused_events) == 1
+        assert paused_events[0].end_timestamp == pytest.approx(0.5)
+        assert paused_events[0].end_reason == "paused"
+
+        session.resume(0.59)
+        for ts in (0.6, 0.7):
+            f = FrameObservation(ts, 640, 480, [_full_pose(0.28)])
+            rows = session.observe_frame(f, measure(f, cfg))
+            hf_row = next(r for r in rows if r["metric"] == "head_forward")
+            assert session.last_analysis_result is not None
+            hf_core = session.last_analysis_result.tracks[0].temporal["head_forward"]
+            assert hf_row["state"] == "PENDING"
+            assert hf_core.state == "PENDING"
+
+        for ts in (0.8, 0.9, 1.0):
+            f = FrameObservation(ts, 640, 480, [_full_pose(0.28)])
+            session.observe_frame(f, measure(f, cfg))
+        session.finish(1.0)
+
+        all_hf_events = [e for e in session.analysis_session.events() if e.metric_id == "head_forward"]
+        assert len(all_hf_events) == 2
+        assert all_hf_events[0].end_reason == "paused"
+        assert all_hf_events[1].start_timestamp == pytest.approx(0.6)
+        assert all_hf_events[1].confirmed_timestamp == pytest.approx(1.0)
+        assert all_hf_events[1].end_reason == "session_ended"
