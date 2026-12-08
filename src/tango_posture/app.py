@@ -859,7 +859,7 @@ class Application:
                             else f"Calibrating (beep): {end - timestamp:.1f}s remaining"
                         )
                 elif self.state == "RUNNING" and self.session:
-                    self.rows = self.session.update(observation)
+                    self.rows = self.session.observe_frame(frame, observation)
                 head_angle = None
                 shoulder_elev_pct = None
                 knee_bend_deg = None

@@ -15,13 +15,16 @@ All analysis runs **100% locally** with **zero video upload**.
 | Temporal hysteresis | `movement_core.temporal.TemporalEvaluator` via `tango_posture.temporal.Evaluator` | Causal exponential smoothing + event lifecycle |
 | Baseline & repeatability | `movement_core.calibration` via `tango_posture.calibration.{baseline,statistics}` | Angular-unwrapped median/MAD, passage quantiles |
 | Domain metrics plugin | `tango_posture.core_plugin.TangoPostureMetricPlugin` | Registers `tango_*` range metrics on isolated `MetricRegistry` |
-| Unified pipeline | `tango_posture.core_plugin.create_tango_analysis_session` | Wraps `movement_core.AnalysisSession` for frames or landmarks |
+| Unified pipeline | `tango_posture.core_plugin.create_tango_analysis_session` | `TangoAnalysisSession` for desktop (`Session.observe_frame`), CLI, or standalone streams |
 
 ---
 
 ## Local Workflows (Raw Frames & Landmarks-Only)
 
 Raw camera/video frames (`process_frame`) and pre-extracted landmarks (`process_observation` / `process_sequence`) execute the exact same metric DAG and causal temporal evaluator under identical `Config` and `Calibration` settings.
+
+- **Configured default `side`:** `TangoAnalysisSession` automatically applies `cfg.side` (`"left"` or `"right"`) even when `params` is omitted, while still honoring explicit `params={"side": ...}` overrides.
+- **Threshold vs bounded modes:** Threshold mode (no `temporal_bounds`) wraps cyclic `±180°` metrics (`head_inclination`, `trunk_inclination`). Explicit `temporal_bounds` evaluate linear values identically to `tango_posture.temporal.Evaluator(..., bounds=...)`; cyclic range profiles unwrap values around their approved range midpoint prior to scoring.
 
 ### 1. Local Raw-Frame Workflow (`MediaPipePoseProvider`)
 
@@ -33,7 +36,11 @@ from tango_posture.core_plugin import create_tango_analysis_session
 
 cfg = Config()
 provider = MediaPipePoseProvider(
-    PoseProviderConfig(model_path=Path(cfg.model_path), min_detection_confidence=cfg.confidence)
+    PoseProviderConfig(
+        model_path=Path(cfg.model_path),
+        min_pose_detection_confidence=cfg.confidence,
+        color_format="rgb",
+    )
 )
 
 with create_tango_analysis_session(
@@ -43,7 +50,7 @@ with create_tango_analysis_session(
     tracking_enabled=True,
 ) as session:
     for rgb_frame, timestamp in local_frame_iterator:
-        result = session.process_frame(rgb_frame, timestamp, params={"side": cfg.side})
+        result = session.process_frame(rgb_frame, timestamp)
         for track in result.tracks:
             head_fwd = track.temporal["head_forward"]
             print(timestamp, track.track_id, head_fwd.state, head_fwd.delta)
@@ -61,7 +68,6 @@ cancel_requested = False
 with create_tango_analysis_session(cfg, tracking_enabled=True) as session:
     for result in session.process_sequence(
         landmark_envelopes,
-        params={"side": cfg.side},
         cancel_check=lambda: cancel_requested,
     ):
         if result.cancelled:

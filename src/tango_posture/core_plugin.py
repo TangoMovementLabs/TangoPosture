@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import math
-from collections.abc import Mapping, Sequence
-from typing import Literal, cast
+from collections.abc import Iterable, Iterator, Mapping, Sequence
+from typing import Any, Literal, cast
 
 from movement_core import (
     BUILTIN_METRIC_IDS,
     AnalysisSession,
+    FrameAnalysisResult,
     MetricDefinition,
     MetricEvaluationContext,
     MetricExecutionConfig,
@@ -20,6 +21,7 @@ from movement_core import (
     QualityResult,
     TemporalConfig,
     TemporalThreshold,
+    TrackAnchor,
     TrackingConfig,
     apply_metric_plugins,
     create_default_registry,
@@ -47,6 +49,21 @@ TANGO_PLUGIN_METRICS: tuple[str, ...] = (
     "tango_knee_flexion",
     "tango_torso_axis_tilt",
 )
+RANGE_TO_CORE_METRIC: dict[str, str] = {
+    "head_forward": "head_forward",
+    "head_inclination": "head_inclination",
+    "trunk_inclination": "trunk_inclination",
+    "head_pitch": "tango_head_pitch",
+    "shoulder_clearance": "tango_shoulder_clearance",
+    "hip_offset": "tango_hip_offset",
+    "knee_flexion": "tango_knee_flexion",
+    "torso_axis_tilt": "tango_torso_axis_tilt",
+}
+
+
+def core_metric_id(community_metric: str) -> str:
+    """Map a Community range/metric name onto its MovementCore or Tango plugin metric ID."""
+    return RANGE_TO_CORE_METRIC.get(community_metric, community_metric)
 
 
 def _extract_reliable_pose(ctx: MetricEvaluationContext) -> dict[str, Landmark]:
@@ -187,6 +204,55 @@ class TangoPostureMetricPlugin:
         registry.register(torso_tilt_def, _compute_torso_tilt)
 
 
+class TangoAnalysisSession(AnalysisSession):
+    """Thin Community AnalysisSession preserving configured default ``side`` across calls."""
+
+    def __init__(
+        self,
+        config: PipelineConfig,
+        *,
+        registry: MetricRegistry,
+        provider: PoseProvider | None = None,
+        default_side: Literal["left", "right"] = "left",
+    ) -> None:
+        super().__init__(config, registry=registry, provider=provider)
+        self._default_side: Literal["left", "right"] = default_side
+
+    def _merge_params(self, params: Mapping[str, Any] | None) -> dict[str, Any]:
+        merged: dict[str, Any] = {"side": self._default_side}
+        if params is not None:
+            merged.update(params)
+        return merged
+
+    def process_observation(
+        self,
+        observation: Any,
+        *,
+        anchors: Iterable[TrackAnchor] = (),
+        params: Mapping[str, Any] | None = None,
+    ) -> FrameAnalysisResult:
+        return super().process_observation(
+            observation,
+            anchors=anchors,
+            params=self._merge_params(params),
+        )
+
+    def process_sequence(
+        self,
+        observations: Iterable[Any],
+        *,
+        anchors_by_frame: Mapping[int, Iterable[TrackAnchor]] | None = None,
+        params: Mapping[str, Any] | None = None,
+        cancel_check: Any = None,
+    ) -> Iterator[FrameAnalysisResult]:
+        return super().process_sequence(
+            observations,
+            anchors_by_frame=anchors_by_frame,
+            params=self._merge_params(params),
+            cancel_check=cancel_check,
+        )
+
+
 def create_tango_registry(cfg: Config | None = None) -> MetricRegistry:
     """Build a fresh session-scoped MetricRegistry with built-ins + Tango plugin metrics."""
     registry = create_default_registry()
@@ -206,11 +272,18 @@ def create_tango_analysis_session(
     tracking_enabled: bool = True,
     owns_provider: bool = False,
     max_history: int = 256,
-) -> AnalysisSession:
-    """Create a local-only MovementCore AnalysisSession configured for Tango Posture."""
+) -> TangoAnalysisSession:
+    """Create a local-only MovementCore AnalysisSession configured for Tango Posture.
+
+    Threshold mode wraps cyclic metrics (``head_inclination``, ``trunk_inclination``) across
+    ``±180`` deg; explicit ``temporal_bounds`` evaluate linear values identically to
+    ``tango_posture.temporal.Evaluator(..., bounds=...)``, assuming any cyclic range profile
+    inputs are pre-unwrapped around their approved range midpoint when passed via
+    range-scoring helpers.
+    """
     eff_cfg = cfg if cfg is not None else Config()
     if requested_metrics is not None:
-        req_tuple = tuple(dict.fromkeys(requested_metrics))
+        req_tuple = tuple(dict.fromkeys(core_metric_id(mid) for mid in requested_metrics))
     else:
         req_tuple = tuple(dict.fromkeys((*BUILTIN_METRIC_IDS, *TANGO_PLUGIN_METRICS)))
 
@@ -231,21 +304,30 @@ def create_tango_analysis_session(
     temporal_baselines: dict[str, float] = {}
     if calibration is not None:
         for mid, base_val in calibration.baseline.items():
+            mapped = core_metric_id(mid)
             if (
-                mid in req_tuple
+                mapped in req_tuple
                 and isinstance(base_val, (int, float))
                 and not isinstance(base_val, bool)
                 and math.isfinite(base_val)
             ):
-                temporal_baselines[mid] = float(base_val)
+                temporal_baselines[mapped] = float(base_val)
 
     eff_bounds: dict[str, tuple[float, float]] = {}
     if temporal_bounds is not None:
         for mid, lim in temporal_bounds.items():
-            if mid in req_tuple:
-                eff_bounds[mid] = (float(lim[0]), float(lim[1]))
+            mapped = core_metric_id(mid)
+            if mapped in req_tuple:
+                eff_bounds[mapped] = (float(lim[0]), float(lim[1]))
+
+    # Preserve Community parity: bounded mode scores linear values, whereas threshold mode wraps
+    # cyclic ±180 deg metrics (`head_inclination`, `trunk_inclination`).
+    angular_metrics = frozenset(
+        mid for mid in ("head_inclination", "trunk_inclination") if mid not in eff_bounds
+    )
 
     eff_facing: Literal["right", "left"] = cast(Literal["right", "left"], eff_cfg.facing)
+    eff_side: Literal["left", "right"] = cast(Literal["left", "right"], eff_cfg.side)
     pipeline_cfg = PipelineConfig(
         session_id=session_id,
         metric_config=MetricExecutionConfig(
@@ -261,13 +343,14 @@ def create_tango_analysis_session(
         },
         temporal_bounds=eff_bounds,
         temporal_baselines=temporal_baselines,
-        angular_metrics=frozenset({"head_inclination", "trunk_inclination"}),
+        angular_metrics=angular_metrics,
         signed_positive_metrics=frozenset({"head_forward"}),
         max_history=max_history,
         owns_provider=owns_provider,
     )
-    return AnalysisSession(
+    return TangoAnalysisSession(
         pipeline_cfg,
         registry=create_tango_registry(eff_cfg),
         provider=provider,
+        default_side=eff_side,
     )

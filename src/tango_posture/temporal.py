@@ -9,6 +9,8 @@ from movement_core.temporal import TemporalConfig, TemporalEvaluator, TemporalTh
 from .config import Config
 from .domain import DeviationEvent
 
+_DEFAULT_MAX_EVENTS = 100_000
+
 
 class Evaluator:
     """Backwards-compatible Community temporal evaluator backed by ``TemporalEvaluator``."""
@@ -20,13 +22,17 @@ class Evaluator:
         cfg: Config,
         *,
         bounds: tuple[float, float] | None = None,
+        max_events: int = _DEFAULT_MAX_EVENTS,
     ) -> None:
         self.metric, self.baseline, self.cfg = metric, baseline, cfg
         if bounds is not None and (
             not all(math.isfinite(value) for value in bounds) or bounds[0] > bounds[1]
         ):
             raise ValueError("Approved range limits must be finite and ordered")
+        if isinstance(max_events, bool) or not isinstance(max_events, int) or max_events < 1:
+            raise ValueError("max_events must be an integer >= 1")
         self.bounds = bounds
+        self.max_events = max_events
         self.threshold = getattr(cfg, metric) if bounds is None else None
         core_threshold = (
             TemporalThreshold(entry=self.threshold.entry, clear=self.threshold.clear)
@@ -38,7 +44,7 @@ class Evaluator:
             max_gap_seconds=cfg.max_gap,
             entry_duration_seconds=cfg.entry_duration,
             clear_duration_seconds=cfg.clear_duration,
-            max_events=100_000,
+            max_events=max_events,
         )
         # Preserve legacy wrapping parity: only threshold mode on angular metrics wraps angles;
         # range/bounds mode receives unwrapped values from measure_targets.
@@ -124,7 +130,9 @@ class Evaluator:
                 self.event.end = closed.end_timestamp
                 self.event.end_reason = closed.end_reason
                 self.event = None
+                self.pending = None
                 self.clearing = None
+                self.pending_peak = 0.0
             else:
                 self.event.peak_deviation = core_active.peak_deviation
                 self.clearing = (
@@ -140,6 +148,8 @@ class Evaluator:
                 core_active.peak_deviation,
             )
             self.events.append(self.event)
+            if len(self.events) > self.max_events:
+                del self.events[: len(self.events) - self.max_events]
             self.pending = None
             self.clearing = None
             self.pending_peak = core_active.peak_deviation

@@ -32,6 +32,15 @@ def summarize_examples(
         raise ValueError("Evidence timestamps must be finite and strictly increasing")
     if not passages:
         raise ValueError("Not enough reliable samples; choose another passage or skip this metric")
+    ordered = sorted(passages, key=lambda passage: passage.start)
+    if any(left.end > right.start for left, right in pairwise(ordered)):
+        raise ValueError("Example passages must not overlap")
+    if (
+        (lower is not None and (isinstance(lower, bool) or not math.isfinite(lower)))
+        or (upper is not None and (isinstance(upper, bool) or not math.isfinite(upper)))
+        or (lower is not None and upper is not None and lower > upper)
+    ):
+        raise ValueError("Acceptable range must have finite, ordered limits")
     intervals = [TimeInterval(start=passage.start, end=passage.end) for passage in passages]
     summary = summarize_intervals(
         samples,

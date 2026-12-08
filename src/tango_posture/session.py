@@ -1,11 +1,14 @@
 from dataclasses import asdict
 from uuid import uuid4
 
+from movement_core import FrameAnalysisResult
+
 from .calibration.baseline import utc_now
 from .calibration.measurements import view_eligible
 from .calibration.models import profile_from_calibration
 from .config import Config
-from .domain import METRICS, Calibration, MetricObservation, QualityResult
+from .core_plugin import TangoAnalysisSession, create_tango_analysis_session
+from .domain import METRICS, Calibration, FrameObservation, MetricObservation, QualityResult
 from .reports import summary_dict
 from .storage import Storage
 from .temporal import Evaluator
@@ -36,6 +39,16 @@ class Session:
             if self.ranges is not None else
             {m: Evaluator(m, ref.baseline[m], cfg) for m in METRICS}
         )
+        self.analysis_session: TangoAnalysisSession = create_tango_analysis_session(
+            cfg,
+            calibration=ref,
+            temporal_bounds=self.ranges,
+            requested_metrics=tuple(self.evaluators.keys()),
+            session_id=self.id,
+            tracking_enabled=False,
+        )
+        self._last_analysis_ms: int | None = None
+        self.last_analysis_result: FrameAnalysisResult | None = None
         self.rows: list[dict] = []
         self.buffer: list[dict] = []
         self.spans: list[tuple[float, float]] = []
@@ -75,6 +88,34 @@ class Session:
                 self.flush()
         return rows
 
+    def observe_frame(
+        self, frame: FrameObservation, observation: MetricObservation
+    ) -> list[dict]:
+        """Score a live/captured frame via the unified MovementCore session and persist rows."""
+        rows = self.update(observation)
+        if self.start is None or self.finished or self.analysis_session.closed:
+            return rows
+        ts_ms = round(frame.timestamp * 1000.0)
+        if frame.timestamp >= 0.0 and (
+            self._last_analysis_ms is None or ts_ms > self._last_analysis_ms
+        ):
+            self._last_analysis_ms = ts_ms
+            has_valid = len(frame.poses) == 1 and any(
+                observation.quality[m].valid for m in self.evaluators if m in observation.quality
+            )
+            gated_frame = (
+                frame
+                if has_valid
+                else FrameObservation(
+                    timestamp=frame.timestamp,
+                    width=frame.width,
+                    height=frame.height,
+                    poses=[],
+                )
+            )
+            self.last_analysis_result = self.analysis_session.process_observation(gated_frame)
+        return rows
+
     def flush(self) -> None:
         if self.buffer and self.storage is not None:
             self.storage.observations(self.id, self.buffer)
@@ -106,6 +147,8 @@ class Session:
             self.pause_duration += timestamp - self.pause_start
         for evaluator in self.evaluators.values():
             evaluator.close("session_ended")
+        if not self.analysis_session.closed:
+            self.analysis_session.close()
         events = [asdict(e) for v in self.evaluators.values() for e in v.events]
         summary = summary_dict(
             self.rows, events, self.spans, self.pause_duration, self.cfg, ranges=self.ranges,

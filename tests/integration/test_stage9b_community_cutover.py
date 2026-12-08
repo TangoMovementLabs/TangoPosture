@@ -27,7 +27,9 @@ from movement_core import (
 )
 from movement_core import FrameObservation as CoreFrameObservation
 from movement_core import Landmark as CoreLandmark
+from movement_core.pose import PoseProviderConfig
 
+from tango_posture.app import Application
 from tango_posture.archive import save_calibration_archive
 from tango_posture.calibration.baseline import (
     calibrate,
@@ -38,10 +40,12 @@ from tango_posture.calibration.baseline import (
 from tango_posture.calibration.measurements import measure_ranges
 from tango_posture.calibration.models import Passage
 from tango_posture.calibration.statistics import repeat_check, summarize_examples
+from tango_posture.capture import Captured
 from tango_posture.config import Config
 from tango_posture.core_plugin import (
     TANGO_PLUGIN_ID,
     TANGO_PLUGIN_METRICS,
+    TangoAnalysisSession,
     TangoPostureMetricPlugin,
     create_tango_analysis_session,
     create_tango_registry,
@@ -49,6 +53,7 @@ from tango_posture.core_plugin import (
 from tango_posture.domain import METRICS, FrameObservation, Landmark
 from tango_posture.metrics import measure
 from tango_posture.models import MANIFEST
+from tango_posture.practice import GuiDisplay
 from tango_posture.reports import summary_dict
 from tango_posture.session import Session
 from tango_posture.storage import Storage
@@ -439,3 +444,181 @@ def test_community_offline_session_storage_archive_and_report_workflow(
     report_summary = summary_dict(rows, events, [(0.0, 1.9)], 0.0, cfg)
     assert summary["metrics"]["head_forward"]["event_count"] >= 1
     assert report_summary["metrics"]["head_forward"]["event_count"] == summary["metrics"]["head_forward"]["event_count"]
+
+
+def test_qa_regressions_bounds_side_retention_errors_and_provider_config() -> None:
+    # F-03 & F-04: Bounded Evaluator history retention + pending_peak reset on clear.
+    cfg = Config(smoothing=0.01, entry_duration=0.4, clear_duration=0.2, max_gap=2.0)
+    capped = Evaluator("head_forward", 0.0, cfg, max_events=5)
+    for i in range(7):
+        base_t = float(i * 2)
+        capped.update(base_t, 1.0)
+        capped.update(base_t + 0.5, 1.0)
+        capped.close("paused")
+    assert len(capped.events) == 5
+    assert capped.events[0].onset == pytest.approx(4.0)
+    assert capped.events[-1].onset == pytest.approx(12.0)
+
+    ev_clear = Evaluator("head_forward", 0.0, cfg)
+    for ts, val in ((0.0, 1.0), (0.5, 1.0), (1.0, 0.0), (1.25, 0.0)):
+        sample = ev_clear.update(ts, val)
+    assert sample["state"] == "WITHIN_REFERENCE"
+    assert ev_clear.event is None
+    assert ev_clear.pending is None
+    assert ev_clear.clearing is None
+    assert ev_clear.pending_peak == 0.0
+
+    # F-06: Preserved Community validation error wording.
+    samples = [(i * 0.1, 1.0) for i in range(40)]
+    with pytest.raises(ValueError, match="Example passages must not overlap"):
+        summarize_examples(
+            samples,
+            [Passage(start=0.0, end=1.0), Passage(start=0.5, end=1.5)],
+            max_gap=0.3,
+        )
+    with pytest.raises(ValueError, match="Acceptable range must have finite, ordered limits"):
+        summarize_examples(samples, [Passage(start=0.0, end=1.0)], max_gap=0.3, lower=float("nan"))
+
+    # F-05: Documented PoseProviderConfig kwargs initialize cleanly.
+    provider_cfg = PoseProviderConfig(
+        model_path=Path(cfg.model_path),
+        min_pose_detection_confidence=cfg.confidence,
+        color_format="rgb",
+    )
+    assert provider_cfg.min_pose_detection_confidence == cfg.confidence
+    assert provider_cfg.color_format == "rgb"
+
+    # F-01: Explicit bounded mode uses linear scoring matching Community Evaluator across +/-180.
+    bounds_cfg = Config(smoothing=0.25, entry_duration=0.4, clear_duration=0.2, max_gap=0.5)
+    session_bounds = create_tango_analysis_session(
+        bounds_cfg,
+        temporal_bounds={"head_inclination": (160.0, 200.0)},
+        requested_metrics=("head_inclination",),
+        tracking_enabled=False,
+    )
+    assert "head_inclination" not in session_bounds.config.angular_metrics
+    ev_bounds = Evaluator("head_inclination", 0.0, bounds_cfg, bounds=(160.0, 200.0))
+
+    dx = 60.0 * math.tan(math.radians(1.0))
+    for ts, ear_dx in ((0.0, dx), (0.25, -dx)):
+        pose = _full_pose(0.0)
+        pose["left_ear"] = Landmark((320.0 + ear_dx) / 640.0, 220.0 / 480.0, 0.98, 0.98)
+        pose["right_ear"] = Landmark((330.0 + ear_dx) / 640.0, 220.0 / 480.0, 0.98, 0.98)
+        frame_res = session_bounds.process_observation(_to_envelope(ts, pose))
+        track = frame_res.tracks[0]
+        raw_val = track.metrics.results["head_inclination"].value
+        legacy_row = ev_bounds.update(ts, raw_val)
+        core_sample = track.temporal["head_inclination"]
+        assert core_sample.smoothed == pytest.approx(legacy_row["smoothed"], rel=1e-12, abs=1e-12)
+        assert core_sample.delta == pytest.approx(legacy_row["delta"], rel=1e-12, abs=1e-12)
+        assert core_sample.state == legacy_row["state"]
+
+    # F-02: Configured default side applies across process_frame, process_observation, process_sequence.
+    right_pose = _full_pose(0.0)
+    right_pose["right_ear"] = Landmark(0.60, 0.22, 0.98, 0.98)
+    right_cfg = Config(side="right")
+    provider = _SyntheticPoseProvider({0.0: right_pose})
+    rgb = np.zeros((480, 640, 3), dtype=np.uint8)
+
+    sess_frame = create_tango_analysis_session(right_cfg, provider=provider, tracking_enabled=False)
+    sess_obs = create_tango_analysis_session(right_cfg, tracking_enabled=False)
+    sess_seq = create_tango_analysis_session(right_cfg, tracking_enabled=False)
+
+    assert isinstance(sess_frame, TangoAnalysisSession)
+    res_frame = sess_frame.process_frame(rgb, 0.0).tracks[0].metrics.results["head_forward"].value
+    res_obs = sess_obs.process_observation(_to_envelope(0.0, right_pose)).tracks[0].metrics.results["head_forward"].value
+    res_seq = next(iter(sess_seq.process_sequence([_to_envelope(0.0, right_pose)]))).tracks[0].metrics.results["head_forward"].value
+    explicit_right = create_tango_analysis_session(Config(side="left"), tracking_enabled=False).process_observation(
+        _to_envelope(0.0, right_pose), params={"side": "right"}
+    ).tracks[0].metrics.results["head_forward"].value
+    override_left = sess_obs.process_observation(
+        _to_envelope(0.1, right_pose), params={"side": "left"}
+    ).tracks[0].metrics.results["head_forward"].value
+
+    assert res_frame is not None and res_frame > 0.2
+    assert res_frame == pytest.approx(res_obs) == pytest.approx(res_seq) == pytest.approx(explicit_right)
+    assert override_left == pytest.approx(0.0)
+
+
+def test_desktop_application_exercises_unified_session_with_overlays_and_storage(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    cfg = Config(data_dir=str(tmp_path), beat_tracking=False, entry_duration=0.4, clear_duration=0.2)
+    monkeypatch.setattr("tango_posture.app.verify", lambda _: MANIFEST["sha256"])
+
+    cal_samples = [measure(FrameObservation(i * 0.1, 640, 480, [_full_pose(0.0)]), cfg) for i in range(121)]
+    cal = calibrate(cal_samples, 0.0, cfg, profile(cfg, 640, 480, "video"), MANIFEST["sha256"], "Desktop ref")
+
+    class _FakeCapture:
+        dropped = 0
+        fallback = False
+        fps = 10
+        last = -1
+        closed = False
+        origin = 0
+
+        def __init__(self, count: int) -> None:
+            self._idx = 0
+            self._count = count
+
+        def read(self) -> Captured | None:
+            if self._idx >= self._count:
+                return None
+            ts = round(self._idx * 0.1, 2)
+            self._idx += 1
+            return Captured(np.zeros((480, 640, 3), dtype=np.uint8), ts, ts)
+
+        def close(self) -> None:
+            self.closed = True
+
+    class _FakeEstimator:
+        closed = False
+
+        def estimate(self, image: Any, timestamp: float) -> FrameObservation:
+            fwd = 0.28 if 4 <= round(timestamp * 10) <= 15 else 0.0
+            return FrameObservation(timestamp, 640, 480, [_full_pose(fwd)])
+
+        def close(self) -> None:
+            self.closed = True
+
+    rendered_images: list[tuple[int, ...]] = []
+
+    class _FakeDesktopDisplay(GuiDisplay):
+        def __init__(self) -> None:
+            super().__init__()
+            self._started = False
+
+        def show(self, image: Any) -> None:
+            rendered_images.append(tuple(image.shape))
+            if not self._started:
+                self._started = True
+                self.request("s")
+
+    with closing(Storage(tmp_path)) as storage:
+        app = Application(
+            cfg,
+            storage,
+            video="fixture.mp4",
+            headless=False,
+            reference=cal,
+            capture=_FakeCapture(25),
+            estimator=_FakeEstimator(),
+            display=_FakeDesktopDisplay(),
+        )
+        app.run()
+        assert len(rendered_images) == 25
+        assert app.session is not None
+        assert app.session.analysis_session.closed is True
+        assert len(app.session.analysis_session.history) >= 22
+        assert app.session.last_analysis_result is not None
+        last_hf_sample = app.session.last_analysis_result.tracks[0].temporal["head_forward"]
+        final_hf_row = next(r for r in app.rows if r["metric"] == "head_forward")
+        assert last_hf_sample.smoothed == pytest.approx(final_hf_row["smoothed"], rel=1e-12, abs=1e-12)
+        assert last_hf_sample.delta == pytest.approx(final_hf_row["delta"], rel=1e-12, abs=1e-12)
+        assert last_hf_sample.state == final_hf_row["state"]
+        assert len(app.session.analysis_session.events()) >= 1
+        event_count = storage.db.execute("SELECT COUNT(*) FROM events").fetchone()[0]
+        obs_count = storage.db.execute("SELECT COUNT(*) FROM observations").fetchone()[0]
+        assert obs_count > 0
+        assert event_count >= 1
