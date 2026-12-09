@@ -86,6 +86,7 @@ uv run tango-posture --troubleshoot qt
 - **Complete User & Technical Manual:** [assets/docs/TANGO_POSTURE_GUIDE.md](assets/docs/TANGO_POSTURE_GUIDE.md) (also built into the in-app **Help & Guide** screen)
 - **Installation & Camera Compatibility Guide:** [assets/docs/INSTALLATION_GUIDE.md](assets/docs/INSTALLATION_GUIDE.md)
 - **Solo & Couple Metrics Manual:** [assets/docs/SOLO_AND_COUPLE_METRICS_MANUAL.html](assets/docs/SOLO_AND_COUPLE_METRICS_MANUAL.html)
+- **MovementCore Stage 9B Local Workflows:** [docs/stage9b-movementcore-workflows.md](docs/stage9b-movementcore-workflows.md)
 - **Configuration & Synthetic Fixtures:** [examples/README.md](examples/README.md) and [examples/default.toml](examples/default.toml)
 - **Model Manifest & Checksums:** [assets/model_manifest.json](assets/model_manifest.json)
 

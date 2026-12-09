@@ -5,11 +5,10 @@ from datetime import UTC, datetime
 from pathlib import Path
 from uuid import uuid4
 
-import numpy as np
+from movement_core.calibration import BaselineConfig, estimate_baseline
 
 from ..config import Config
 from ..domain import METRIC_VERSION, METRICS, Calibration, MetricObservation
-from ..geometry import wrapped
 
 
 def utc_now() -> str:
@@ -76,16 +75,27 @@ def calibrate(
             f"need {cfg.calibration_valid_duration}s and {cfg.calibration_samples}{reason_suffix}"
         )
     baseline, mad = {}, {}
+    all_valid_mask = [all(s.quality[k].valid for k in METRICS) for s in window]
     for m in METRICS:
-        values = np.array([s.values[m] for s in valid], dtype=float)
-        anchor = float(values[0])
-        if m != "head_forward":
-            values = np.array([anchor + wrapped(float(x) - anchor) for x in values])
-        med = float(np.median(values))
-        mad[m] = float(np.median(np.abs(values - med)))
-        baseline[m] = med if m == "head_forward" else wrapped(med)
-        if mad[m] > (cfg.offset_mad if m == "head_forward" else cfg.angle_mad):
-            raise ValueError(f"Calibration rejected: unstable {m} (MAD {mad[m]:.3f})")
+        masked_series: list[tuple[float, float | None]] = []
+        for s, is_valid in zip(window, all_valid_mask, strict=True):
+            raw_val = s.values[m] if is_valid else None
+            masked_series.append((s.timestamp, float(raw_val) if raw_val is not None else None))
+        estimate = estimate_baseline(
+            m,
+            masked_series,
+            start_timestamp=start,
+            config=BaselineConfig(
+                window_duration_seconds=cfg.calibration_duration,
+                min_valid_duration_seconds=cfg.calibration_valid_duration,
+                min_samples=cfg.calibration_samples,
+                max_gap_seconds=cfg.max_gap,
+                max_mad=cfg.offset_mad if m == "head_forward" else cfg.angle_mad,
+                angular=(m != "head_forward"),
+            ),
+        )
+        baseline[m] = estimate.baseline
+        mad[m] = estimate.mad
     widths = [s.view_width for s in valid if s.view_width is not None]
     return Calibration(
         str(uuid4()),
