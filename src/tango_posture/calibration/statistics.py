@@ -1,4 +1,4 @@
-"""Passage distributions, reliable duration and guided repeatability checks."""
+"""Passage distributions, reliable duration and repeatability checks via MovementCore."""
 
 from __future__ import annotations
 
@@ -6,14 +6,17 @@ import math
 from itertools import pairwise
 from typing import Any
 
-import numpy as np
+from movement_core.calibration import TimeInterval, check_repeatability, summarize_intervals
 
 from .models import Passage
 
 
 def summarize_examples(
-    samples: list[tuple[float, float | None]], passages: list[Passage],
-    max_gap: float, lower: float | None = None, upper: float | None = None,
+    samples: list[tuple[float, float | None]],
+    passages: list[Passage],
+    max_gap: float,
+    lower: float | None = None,
+    upper: float | None = None,
     *,
     suggest_lower_pct: float = 10.0,
     suggest_upper_pct: float = 90.0,
@@ -27,55 +30,53 @@ def summarize_examples(
         b[0] <= a[0] for a, b in pairwise(samples)
     ):
         raise ValueError("Evidence timestamps must be finite and strictly increasing")
+    if not passages:
+        raise ValueError("Not enough reliable samples; choose another passage or skip this metric")
     ordered = sorted(passages, key=lambda passage: passage.start)
     if any(left.end > right.start for left, right in pairwise(ordered)):
         raise ValueError("Example passages must not overlap")
-    selected = [(t, value) for t, value in samples if any(p.start <= t < p.end for p in ordered)]
-    valid = [(t, value) for t, value in selected if value is not None and math.isfinite(value)]
-    if len(valid) < max(2, int(min_usable_samples)):
-        raise ValueError("Not enough reliable samples; choose another passage or skip this metric")
-    values = [value for _, value in valid]
-    p10, median, p90 = map(
-        float, np.quantile(values, [suggest_lower_pct / 100.0, 0.5, suggest_upper_pct / 100.0])
-    )
-    lo, hi = p10 if lower is None else lower, p90 if upper is None else upper
-    if not math.isfinite(lo) or not math.isfinite(hi) or lo > hi:
+    if (
+        (lower is not None and (isinstance(lower, bool) or not math.isfinite(lower)))
+        or (upper is not None and (isinstance(upper, bool) or not math.isfinite(upper)))
+        or (lower is not None and upper is not None and lower > upper)
+    ):
         raise ValueError("Acceptable range must have finite, ordered limits")
-    duration = sum(
-        b[0] - a[0] for a, b in pairwise(selected)
-        if a[1] is not None and b[1] is not None
-        and math.isfinite(a[1]) and math.isfinite(b[1])
-        and 0 < b[0] - a[0] <= max_gap
-        and any(p.start <= a[0] <= b[0] < p.end for p in ordered)
+    intervals = [TimeInterval(start=passage.start, end=passage.end) for passage in passages]
+    summary = summarize_intervals(
+        samples,
+        intervals,
+        max_gap_seconds=max_gap,
+        lower=lower,
+        upper=upper,
+        lower_percentile=suggest_lower_pct,
+        upper_percentile=suggest_upper_pct,
+        min_usable_samples=int(min_usable_samples),
     )
-    if duration <= 0:
-        raise ValueError("No continuous reliable footage; select a longer stable passage")
     return {
-        "median": median, "p10": p10, "p90": p90, "lower": lo, "upper": hi,
-        "valid_duration": duration, "selected_duration": sum(p.end - p.start for p in ordered),
-        "samples": len(valid), "inside_fraction": sum(lo <= value <= hi for value in values) / len(values),
-        "minimum_time": min(valid, key=lambda item: item[1])[0],
-        "maximum_time": max(valid, key=lambda item: item[1])[0],
+        "median": summary.median,
+        "p10": summary.lower_quantile,
+        "p90": summary.upper_quantile,
+        "lower": summary.lower,
+        "upper": summary.upper,
+        "valid_duration": summary.valid_duration,
+        "selected_duration": summary.selected_duration,
+        "samples": summary.sample_count,
+        "inside_fraction": summary.inside_fraction,
+        "minimum_time": summary.minimum_time,
+        "maximum_time": summary.maximum_time,
     }
 
 
 def repeat_check(
-    samples: list[tuple[float, float | None]], holds: list[Passage], max_gap: float,
+    samples: list[tuple[float, float | None]],
+    holds: list[Passage],
+    max_gap: float,
 ) -> tuple[bool, str]:
     if len(holds) != 4:
         return False, "Capture neutral, change, return, and a fresh repetition"
     try:
-        stats = [summarize_examples(samples, [hold], max_gap) for hold in holds]
+        intervals = [TimeInterval(start=hold.start, end=hold.end) for hold in holds]
+        result = check_repeatability(samples, intervals, max_gap_seconds=max_gap)
     except ValueError as error:
         return False, str(error)
-    medians = [item["median"] for item in stats]
-    if any(item["valid_duration"] < 0.5 or
-           item["valid_duration"] / item["selected_duration"] < 0.6 for item in stats):
-        return False, "Too little reliable footage in a hold; adjust framing, then retry or skip"
-    noise = max(item["p90"] - item["p10"] for item in stats)
-    change, repeated = medians[1] - medians[0], medians[3] - medians[2]
-    if min(abs(change), abs(repeated)) <= max(2 * noise, 1e-6) or change * repeated <= 0:
-        return False, "Changes were not distinguishable from hold variation; adjust framing and retry"
-    if abs(medians[2] - medians[0]) > max(noise * 2, abs(change) * 0.25, 1e-6):
-        return False, "Return to neutral did not match the first hold; retry or skip this metric"
-    return True, "Repeated change and return distinguished from within-hold variation"
+    return result.passed, result.reason
