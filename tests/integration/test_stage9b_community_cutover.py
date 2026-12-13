@@ -8,6 +8,7 @@ import socket
 import urllib.request
 from contextlib import closing
 from pathlib import Path
+from types import MappingProxyType
 from typing import Any, Self
 
 import movement_core
@@ -15,9 +16,12 @@ import numpy as np
 import pytest
 from movement_core import (
     AnalysisSession,
+    ContractValidationError,
     IdentityRecord,
+    MetricEvaluationContext,
     MetricExecutionConfig,
     MetricPlugin,
+    MetricValue,
     ObservationEnvelope,
     ObservationSource,
     PersonObservation,
@@ -88,6 +92,7 @@ def _to_envelope(
     timestamp: float,
     pose: dict[str, Landmark],
     *,
+    session_id: str = "tango-session",
     width: int = 640,
     height: int = 480,
     pose_origin: str = "detected",
@@ -104,7 +109,7 @@ def _to_envelope(
         for k, v in pose.items()
     }
     return ObservationEnvelope(
-        session_id="tango-parity",
+        session_id=session_id,
         timestamp_ms=seconds_to_timestamp_ms(timestamp),
         source=ObservationSource(
             provider="synthetic",
@@ -325,6 +330,8 @@ def test_raw_frame_and_landmark_paths_produce_matching_results_offline(
         poses_by_ts[ts] = _full_pose(forward=fwd)
 
     envelopes = [_to_envelope(ts, poses_by_ts[ts]) for ts in timestamps]
+    obs_envelopes = [_to_envelope(ts, poses_by_ts[ts], session_id="parity-obs") for ts in timestamps]
+    seq_envelopes = [_to_envelope(ts, poses_by_ts[ts], session_id="parity-seq") for ts in timestamps]
     rgb = np.zeros((480, 640, 3), dtype=np.uint8)
     provider = _SyntheticPoseProvider(poses_by_ts)
 
@@ -352,10 +359,13 @@ def test_raw_frame_and_landmark_paths_produce_matching_results_offline(
         tracking_enabled=tracking_enabled,
     )
 
-    assert isinstance(raw_session, AnalysisSession)
+    assert isinstance(raw_session, TangoAnalysisSession)
+    assert not isinstance(raw_session, AnalysisSession)
+    assert isinstance(raw_session.core_session, AnalysisSession)
+    assert movement_core.engine_backend == "rust"
     raw_results = [raw_session.process_frame(rgb, ts, params={"side": cfg.side}) for ts in timestamps]
-    obs_results = [obs_session.process_observation(env, params={"side": cfg.side}) for env in envelopes]
-    seq_results = list(seq_session.process_sequence(envelopes, params={"side": cfg.side}))
+    obs_results = [obs_session.process_observation(env, params={"side": cfg.side}) for env in obs_envelopes]
+    seq_results = list(seq_session.process_sequence(seq_envelopes, params={"side": cfg.side}))
 
     assert len(raw_results) == len(obs_results) == len(seq_results) == len(timestamps)
     for raw_r, obs_r, seq_r in zip(raw_results, obs_results, seq_results, strict=True):
@@ -712,7 +722,7 @@ def test_pause_preserves_tracked_event_filters_and_enforces_global_cap() -> None
             for k, v in pose.items()
         }
         return ObservationEnvelope(
-            session_id="tracked-pause",
+            session_id="tango-session",
             timestamp_ms=seconds_to_timestamp_ms(ts),
             source=ObservationSource(
                 provider="synthetic",
@@ -768,11 +778,11 @@ def test_pause_preserves_tracked_event_filters_and_enforces_global_cap() -> None
         max_history=2,
     )
     capped = TangoAnalysisSession(capped_cfg, registry=reg)
-    capped.process_observation(_to_envelope(0.0, _full_pose(0.28)))
-    capped.process_observation(_to_envelope(0.5, _full_pose(0.28)))
+    capped.process_observation(_to_envelope(0.0, _full_pose(0.28), session_id="capped-pause"))
+    capped.process_observation(_to_envelope(0.5, _full_pose(0.28), session_id="capped-pause"))
     capped.pause("paused")
-    capped.process_observation(_to_envelope(1.0, _full_pose(0.28)))
-    capped.process_observation(_to_envelope(1.5, _full_pose(0.28)))
+    capped.process_observation(_to_envelope(1.0, _full_pose(0.28), session_id="capped-pause"))
+    capped.process_observation(_to_envelope(1.5, _full_pose(0.28), session_id="capped-pause"))
 
     mid_evs = capped.events()
     assert len(mid_evs) == 1
@@ -882,3 +892,70 @@ def test_session_preserves_submillisecond_continuous_timestamps(tmp_path: Path) 
         rows_after = session.update(measure(f_after, cfg))
         assert next(r for r in rows_after if r["metric"] == "head_forward")["state"] == "PENDING"
         session.finish(1.0008)
+
+
+def test_stage_r7_composition_rust_backend_and_session_isolation() -> None:
+    import tango_posture.core_plugin as core_plugin_mod
+
+    assert not issubclass(TangoAnalysisSession, AnalysisSession)
+    plugin_src = Path(core_plugin_mod.__file__).read_text(encoding="utf-8")
+    for forbidden_priv in (
+        "self._archived_events",
+        "self._evaluators",
+        "self._ensure_evaluators",
+        "self._last_timestamp",
+        "self._initial_anchors",
+        "self._frame_index",
+        "self._history",
+        "self._prior_events",
+        "self._prior_history",
+    ):
+        assert forbidden_priv not in plugin_src
+
+    cfg = Config()
+    sess = create_tango_analysis_session(cfg, session_id="r7-sess", tracking_enabled=True)
+    native = movement_core._backend.load_native()
+    assert movement_core.engine_backend == "rust"
+    assert isinstance(sess.core_session._native, native.NativeAnalysisSession)
+
+    # §6.2 strict session isolation: wrong session_id envelope is rejected atomically.
+    wrong_env = _to_envelope(0.0, _full_pose(0.2), session_id="wrong-sess")
+    with pytest.raises(ContractValidationError, match="session_id"):
+        sess.process_observation(wrong_env)
+    assert sess.frame_index == 0
+    assert sess.last_timestamp is None
+    assert sess.history == ()
+
+    # Read-only callback mappings preserve opaque community_observation identity.
+    opaque_token = object()
+    reg = create_tango_registry(cfg)
+    seen: list[tuple[bool, bool, bool, bool]] = []
+    orig_compute = reg._callbacks["tango_head_pitch"]
+
+    def _inspecting_cb(ctx: MetricEvaluationContext, deps: MappingProxyType[str, MetricValue]) -> MetricValue:
+        seen.append(
+            (
+                isinstance(ctx.pose, MappingProxyType),
+                isinstance(ctx.params, MappingProxyType),
+                isinstance(deps, MappingProxyType),
+                ctx.params.get("opaque_sentinel") is opaque_token,
+            )
+        )
+        return orig_compute(ctx, deps)
+
+    reg._callbacks["tango_head_pitch"] = _inspecting_cb  # type: ignore[assignment]
+    plugin_sess = TangoAnalysisSession(
+        PipelineConfig(
+            session_id="r7-cb",
+            metric_config=MetricExecutionConfig(requested_metrics=("tango_head_pitch",)),
+        ),
+        registry=reg,
+    )
+    plugin_sess.process_continuous_observation(
+        0.0, 640, 480, [], params={"opaque_sentinel": opaque_token}
+    )
+    plugin_sess.process_observation(
+        _to_envelope(0.1, _full_pose(0.05), session_id="r7-cb"),
+        params={"opaque_sentinel": opaque_token},
+    )
+    assert seen == [(True, True, True, True)]

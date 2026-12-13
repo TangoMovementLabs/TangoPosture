@@ -48,6 +48,20 @@ def smoke_test() -> None:
         window.close()
     print("Checking session version metadata", flush=True)
     runtime_versions(model_hash="")
+    import movement_core
+
+    from .core_plugin import create_tango_analysis_session
+
+    print(
+        f"Checking native MovementCore backend ({movement_core.engine_backend} {movement_core.__version__})",
+        flush=True,
+    )
+    if movement_core.engine_backend != "rust":
+        raise RuntimeError(
+            f"Expected Rust MovementCore backend, got {movement_core.engine_backend!r}"
+        )
+    with create_tango_analysis_session(Config(), tracking_enabled=False) as smoke_session:
+        smoke_session.process_continuous_observation(0.0, 64, 64, [])
     print("Verifying packaged resources and pose model", flush=True)
     for name in ("TangoPosture_logo_under_1MB.png", "TANGO_POSTURE_MANUAL.md"):
         if not files("tango_posture").joinpath(name).read_bytes():
