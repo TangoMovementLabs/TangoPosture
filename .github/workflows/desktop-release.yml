@@ -38,6 +38,8 @@ jobs:
       - run: uv sync --frozen
       - run: uv run --frozen ruff check src tests
       - run: uv run --frozen mypy src
+      - name: Download and verify pose model for integration tests
+        run: uv run --frozen tango-posture models fetch --output models/pose_landmarker_lite.task
       - env:
           QT_QPA_PLATFORM: offscreen
         run: uv run --frozen pytest -q

@@ -160,3 +160,42 @@ def test_packaged_entry_preserves_normal_launch_errors(monkeypatch, tmp_path):
     with pytest.raises(RuntimeError, match="Normal launch failed"):
         namespace["run"]()
     assert not log.exists()
+
+
+def test_verify_candidate_wheel_digest_and_bundle_binary_match(tmp_path):
+    import hashlib
+    import importlib.util
+    import zipfile
+
+    script_path = Path(__file__).resolve().parents[2] / "scripts" / "verify_candidate_wheel.py"
+    spec = importlib.util.spec_from_file_location("verify_candidate_wheel", script_path)
+    assert spec is not None and spec.loader is not None
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+
+    native_bytes = b"MZ-synthetic-native-extension"
+    native_sha = hashlib.sha256(native_bytes).hexdigest().upper()
+    whl_path = tmp_path / "movement_core-0.2.0-cp311-abi3-win_amd64.whl"
+    with zipfile.ZipFile(whl_path, "w") as zf:
+        zf.writestr("movement_core/__init__.py", b"__version__ = '0.2.0'\n")
+        zf.writestr("movement_core/_native.pyd", native_bytes)
+    wheel_sha = hashlib.sha256(whl_path.read_bytes()).hexdigest().upper()
+
+    got_wheel_sha, member, got_native_sha = mod.verify_wheel_digest(whl_path, wheel_sha)
+    assert got_wheel_sha == wheel_sha
+    assert member == "movement_core/_native.pyd"
+    assert got_native_sha == native_sha
+
+    with pytest.raises(ValueError, match="Candidate wheel SHA-256 mismatch"):
+        mod.verify_wheel_digest(whl_path, "0" * 64)
+
+    dist_pkg = tmp_path / "dist" / "TangoPosture" / "_internal" / "movement_core"
+    dist_pkg.mkdir(parents=True)
+    (dist_pkg / "_native.pyd").write_bytes(native_bytes)
+    bundled_path, bundled_sha = mod.verify_bundle_native(tmp_path / "dist" / "TangoPosture", native_sha)
+    assert bundled_path == dist_pkg / "_native.pyd"
+    assert bundled_sha == native_sha
+
+    (dist_pkg / "_native.pyd").write_bytes(b"tampered")
+    with pytest.raises(ValueError, match="Packaged bundle native extension SHA-256 mismatch"):
+        mod.verify_bundle_native(tmp_path / "dist" / "TangoPosture", native_sha)
