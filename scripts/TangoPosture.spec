@@ -6,6 +6,10 @@ from PyInstaller.utils.hooks import collect_all, copy_metadata
 
 root = Path(SPECPATH).parent
 datas, binaries, hiddenimports = collect_all("mediapipe")
+mc_datas, mc_binaries, mc_hiddenimports = collect_all("movement_core")
+datas += mc_datas
+binaries += mc_binaries
+hiddenimports += mc_hiddenimports
 # Practice and analysis read these distribution versions for session metadata.
 for package in (
     "tango-posture",
