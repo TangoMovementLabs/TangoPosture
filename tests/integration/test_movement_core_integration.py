@@ -30,8 +30,11 @@ GOLDEN: dict[str, Any] = json.loads(GOLDEN_PATH.read_text(encoding="utf-8"))
 def test_community_facades_bind_identically_to_installed_movement_core() -> None:
     pkg_path = Path(movement_core.__file__).resolve()
     assert "site-packages" in pkg_path.parts
-    assert movement_core.__version__ == "0.1.0"
+    assert movement_core.__version__ == "0.2.0"
     assert movement_core.CONTRACT_VERSION == "1.0"
+    assert movement_core.engine_backend == "rust"
+    assert movement_core.native_version == "0.2.0"
+    assert Path(movement_core._native.__file__).resolve().is_relative_to(pkg_path.parent)
 
     assert domain.CONTRACT_VERSION is movement_core.CONTRACT_VERSION
     assert domain.VALID_POSE_ORIGINS is movement_core.VALID_POSE_ORIGINS
@@ -53,7 +56,7 @@ def test_community_facades_bind_identically_to_installed_movement_core() -> None
 def test_runtime_versions_reports_movement_core() -> None:
     versions = runtime_versions("deadbeef" * 8)
     assert versions["movement-core"] == movement_core.__version__
-    assert versions["movement-core"] == "0.1.0"
+    assert versions["movement-core"] == "0.2.0"
 
 
 def test_movement_core_library_only_and_concurrent_host_isolation() -> None:
