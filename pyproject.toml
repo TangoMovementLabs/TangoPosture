@@ -4,12 +4,12 @@ build-backend = "hatchling.build"
 
 [project]
 name = "tango-posture"
-version = "0.6.0"
+version = "0.7.0"
 description = "Windows fixes."
 requires-python = ">=3.11,<3.12"
 license = "Apache-2.0"
 dependencies = [
-    "movement-core[mediapipe] @ git+https://github.com/TangoMovementLabs/MovementCore.git@d49b44ac460b0f0d328659d8444532ba9e101519",
+    "movement-core[mediapipe] @ git+https://github.com/TangoMovementLabs/MovementCore.git@baccd81ece5c2e1a529f0990152d36f64473d84d",
     "mediapipe==0.10.31",
     "opencv-python==5.0.0.93",
     "numpy==2.4.6",
