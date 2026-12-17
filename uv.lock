@@ -185,8 +185,8 @@ wheels = [
 
 [[package]]
 name = "movement-core"
-version = "0.2.0"
-source = { git = "https://github.com/TangoMovementLabs/MovementCore.git?rev=d49b44ac460b0f0d328659d8444532ba9e101519#d49b44ac460b0f0d328659d8444532ba9e101519" }
+version = "0.3.0"
+source = { git = "https://github.com/TangoMovementLabs/MovementCore.git?rev=baccd81ece5c2e1a529f0990152d36f64473d84d#baccd81ece5c2e1a529f0990152d36f64473d84d" }
 dependencies = [
     { name = "numpy" },
 ]
@@ -586,7 +586,7 @@ wheels = [
 
 [[package]]
 name = "tango-posture"
-version = "0.6.0"
+version = "0.7.0"
 source = { editable = "." }
 dependencies = [
     { name = "markdown" },
@@ -613,7 +613,7 @@ packaging = [
 requires-dist = [
     { name = "markdown", specifier = "==3.10.2" },
     { name = "mediapipe", specifier = "==0.10.31" },
-    { name = "movement-core", extras = ["mediapipe"], git = "https://github.com/TangoMovementLabs/MovementCore.git?rev=d49b44ac460b0f0d328659d8444532ba9e101519" },
+    { name = "movement-core", extras = ["mediapipe"], git = "https://github.com/TangoMovementLabs/MovementCore.git?rev=baccd81ece5c2e1a529f0990152d36f64473d84d" },
     { name = "numpy", specifier = "==2.4.6" },
     { name = "opencv-python", specifier = "==5.0.0.93" },
     { name = "pydantic", specifier = "==2.14.2" },

@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-17
+
+### Changed
+- Bumped `tango-posture` to `0.7.0` and updated the `movement-core[mediapipe]` dependency pin to Rust-native `MovementCore` `v0.3.0` (`baccd81ece5c2e1a529f0990152d36f64473d84d`).
+- Completed Stage R7 composition-based integration (`AnalysisSession` + `TangoPosturePlugin` without `movement_core` private-state imports or fallback Python math engines).
+
 ### Added
 - Initialized `TangoPostureOpenCommunity` repository structure (`src/`, `tests/`, `examples/`, `assets/`, `scripts/`, `.github/workflows/`).
 - Added community and governance documentation: `README.md`, `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, `SECURITY.md`, and `CHANGELOG.md`.
